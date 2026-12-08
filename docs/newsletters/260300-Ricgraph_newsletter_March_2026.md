@@ -209,4 +209,5 @@ it to you). Read the
 [newsletter archive](https://docs.ricgraph.eu/ricgraph_outreach.html#ricgraph-newsletters).
 There will be about 2 to 3 newsletters per year about Ricgraph._
 
-To subscribe to the newsletter email list, go to [Ricgraph Contact](../../README.md#contact).
+To subscribe to the newsletter email list, go to
+[Ricgraph Contact](https://www.ricgraph.eu/contact.html).

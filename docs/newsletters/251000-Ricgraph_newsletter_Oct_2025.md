@@ -219,5 +219,5 @@ communication about Ricgraph. Please let me know if you would like to be
 removed from this list (or if you want to be added to it, if someone forwarded
 it to you). There will be about 2 to 3 newsletters per year about Ricgraph._
 
-To subscribe to the newsletter email list, go to [Ricgraph Contact](../../README.md#contact).
-
+To subscribe to the newsletter email list, go to
+[Ricgraph Contact](https://www.ricgraph.eu/contact.html).
