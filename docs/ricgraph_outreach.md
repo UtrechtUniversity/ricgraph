@@ -9,7 +9,7 @@ This page contains the following sections:
 * [Ricgraph projects with students](#ricgraph-projects-with-students)
 * [Ricgraph use](#ricgraph-use)
 * [Ricgraph mentions](#ricgraph-mentions)
-* [Arjan Sieverink presents Ricgraph at Pure International Conference 2023](#arjan-sieverink-presents-ricgraph-at-pure-international-conference-2023)
+* [Ricgraph data sets](#ricgraph-data-sets)
 
 Please let us know if you publish, present, use, or mention Ricgraph, then we
 can add that to this page. 
@@ -160,13 +160,11 @@ If you mention Ricgraph, please let us know so that we can add it to this page.
 | August 13, 2024  | Maastricht University Library news                   | [Recap Research Intelligence Network Netherlands symposium at Maastricht University, June 27, 2024](mentions/240813-Maastricht_University-Recap_RINN_symposium_June_27,_2024.pdf)      | [link](https://library.maastrichtuniversity.nl/news/recap-research-intelligence-network-netherlands-symposium)                                                                           |
 | December, 2025   | LinkedIn                                             | [How do faculties and departments at TU Delft interact with each other, December 2025](mentions/251200-LinkedIn-How_do_fac+depts_at_TUD_interact_with_each_other.pdf)                  | [link](https://www.linkedin.com/feed/update/urn:li:activity:7401243733498830849)                                                                                                         |
 
-## Arjan Sieverink presents Ricgraph at Pure International Conference 2023
-<!--- GitHub embedded video link
-https://github.com/UtrechtUniversity/ricgraph/assets/121875841/1a810def-9f51-47e7-adce-327d0e005f03
---->
+## Ricgraph data sets
 
-In the [video of the presentation at the Pure International Conference 2023, Dubrovnik, 
-Croatia (19m27s) (click to view or download)](videos/231026-RDTJanssen+ASieverink-Ricgraph_Showcasing_research_in_context_using_Pure_and_other_sources-PRCN2023_video.mp4),
-Arjan Sieverink presents the abstract
-_Ricgraph: Showcasing research in context using Pure and other sources_
-(see the [Ricgraph publications](#ricgraph-publications) section).
+If you have a data set related to Ricgraph, please let us know so that we can add it to this page.
+
+| When (first publication date) | Authors                                                   | Title                                                                                                                                                                                                  | Weblink                                                                |
+|-------------------------------|-----------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------|
+| February 26, 2025             | [Rik D.T. Janssen](https://orcid.org/0000-0001-9510-0802) | Tutorial and Full documentation Ricgraph – Research in context graph                                                                                                                                   | [DOI 10.24416/uu01-yfmm0c](https://doi.org/10.24416/uu01-yfmm0c)       |
+| April 15, 2026                | [Rik D.T. Janssen](https://orcid.org/0000-0001-9510-0802) | Supplemental material for Rik D.T. Janssen (2026), Multi‑source, multi-level, graph‑based institutional collaboration indicators for research assessment with Ricgraph (for journal article see above) | [DOI 10.5281/zenodo.19591591](https://doi.org/10.5281/zenodo.19591591) |

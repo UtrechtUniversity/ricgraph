@@ -186,7 +186,7 @@ This table of contents has been generated automatically.
   - [Ricgraph projects with students](../docs/ricgraph_outreach.md#ricgraph-projects-with-students)
   - [Ricgraph use](../docs/ricgraph_outreach.md#ricgraph-use)
   - [Ricgraph mentions](../docs/ricgraph_outreach.md#ricgraph-mentions)
-  - [Arjan Sieverink presents Ricgraph at Pure International Conference 2023](../docs/ricgraph_outreach.md#arjan-sieverink-presents-ricgraph-at-pure-international-conference-2023)
+  - [Ricgraph data sets](../docs/ricgraph_outreach.md#ricgraph-data-sets)
 - [Install and configure Ricgraph](../docs/ricgraph_install_configure.md#install-and-configure-ricgraph)
   - [Fast and recommended way to install Ricgraph for a single user](../docs/ricgraph_install_configure.md#fast-and-recommended-way-to-install-ricgraph-for-a-single-user)
     - [You can change to user *root*](../docs/ricgraph_install_configure.md#you-can-change-to-user-root)

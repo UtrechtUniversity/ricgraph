@@ -8,7 +8,6 @@ __A__
 - [Access a SURF Research Cloud workspace](../docs/ricgraph_as_server.md#access-a-surf-research-cloud-workspace)
 - [Actions while clicking on a node in Bloom](../docs/ricgraph_backend_neo4j.md#actions-while-clicking-on-a-node-in-bloom)
 - [Advanced use of the Ricgraph Podman container](../docs/ricgraph_containerized.md#advanced-use-of-the-ricgraph-podman-container)
-- [Arjan Sieverink presents Ricgraph at Pure International Conference 2023](../docs/ricgraph_outreach.md#arjan-sieverink-presents-ricgraph-at-pure-international-conference-2023)
 - [AWStats with Apache](../docs/ricgraph_as_server.md#awstats-with-apache)
 - [AWStats with Nginx](../docs/ricgraph_as_server.md#awstats-with-nginx)
 
@@ -186,6 +185,7 @@ __R__
 - [Ricgraph - Research in context graph REST API](../docs/ricgraph_restapi_gendoc.md#ricgraph---research-in-context-graph-rest-api)
 - [Ricgraph as a server on Linux](../docs/ricgraph_as_server.md#ricgraph-as-a-server-on-linux)
 - [Ricgraph comparison](../docs/ricgraph_comparison.md#ricgraph-comparison)
+- [Ricgraph data sets](../docs/ricgraph_outreach.md#ricgraph-data-sets)
 - [Ricgraph Explorer](../docs/ricgraph_explorer.md#ricgraph-explorer)
 - [Ricgraph harvest scripts](../docs/ricgraph_harvest_scripts.md#ricgraph-harvest-scripts)
 - [Ricgraph in a container](../docs/ricgraph_containerized.md#ricgraph-in-a-container)
