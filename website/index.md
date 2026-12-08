@@ -97,6 +97,8 @@ All of these can be stored and explored in Ricgraph.
   Ricgraph](collaborations-with-ricgraph.md).
 * [You can explore the open science landscape with Ricgraph](open-science-with-ricgraph.md).
 * [You can enhance research information systems with Ricgraph](enhancing-with-ricgraph.md).
+* [You can use Ricgraph as an open science infrastructure for research
+  information](ricgraph-open-science-infrastructure-for-research-information.md).
 *  Read more about
   [use cases](learn-more-about-ricgraph.md#use-cases) and
   [example research questions](learn-more-about-ricgraph.md#example-research-questions).
