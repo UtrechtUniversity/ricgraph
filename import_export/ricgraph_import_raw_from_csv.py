@@ -69,6 +69,9 @@ import ricgraph as rcg
 import ast
 
 
+# Restrict the number of nodes and edges to import.
+# If you set this value to > 0, the edges imported
+# may not be related to the nodes that are imported.
 MAX_NR_ITEMS_TO_IMPORT = 0               # 0 = all records
 
 # Extension of nodes and edges filename.
@@ -137,9 +140,7 @@ df_edges = rcg.read_dataframe_from_csv(filename=filename_edges, datatype=str)
 all_properties = list(rcg.get_ricgraph_properties_standard()
                       + rcg.get_ricgraph_properties_additional()
                       + rcg.get_ricgraph_properties_hidden())
-# Don't do these.
-all_properties.remove('source_event')
-all_properties.remove('history_event')
+all_properties.append('node_labels')
 
 if MAX_NR_ITEMS_TO_IMPORT == 0:
     max_items = rcg.A_LARGE_NUMBER
@@ -166,7 +167,7 @@ df_edges = df_edges.fillna(value='')
 prop_string = '{'
 prop_string += ', '.join(str(prop + ': $' + prop) for prop in all_properties)
 prop_string += '}'
-cypher_query = 'MERGE (node:RicgraphNode ' + prop_string + ') RETURN node'
+cypher_query = 'MERGE (node:$($node_labels) ' + prop_string + ') RETURN node'
 count = 0
 if int(MAX_NR_ITEMS_TO_IMPORT) > 0:
     print('Importing ' + str(MAX_NR_ITEMS_TO_IMPORT) + ' nodes...')
@@ -191,8 +192,12 @@ for index, row in df_nodes.iterrows():
                         access=row['access'],
                         url_main=row['url_main'],
                         url_other=row['url_other'],
+                        url_asset=row['url_asset'],
+                        source_event=row['source_event'],
+                        history_event=row['history_event'],
                         _source=row['_source'],
                         _history=row['_history'],
+                        node_labels=row['node_labels'],
                         database_=rcg.ricgraph_databasename())
 print(count, ' Done.\n\n', end='', flush=True)
 

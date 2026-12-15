@@ -63,6 +63,15 @@ import pandas
 import ricgraph as rcg
 
 
+# Restrict the number of nodes and edges to export.
+# If you set this value to > 0, the edges exported
+# will always be related to the nodes that are exported.
+# It works as follows:
+# 1. MAX_NR_ITEMS_TO_EXPORT nodes are exported.
+# 2. the edges connected to those nodes are exported.
+# 3. if such an edge is connected to a different
+#    node than the nodes exported in (1), that node
+#    is also exported, but not its other edges.
 MAX_NR_ITEMS_TO_EXPORT = 0               # 0 = all records
 
 # Extension of nodes and edges filename.
@@ -102,46 +111,85 @@ all_properties = rcg.get_ricgraph_properties_standard() \
                  + rcg.get_ricgraph_properties_additional() \
                  + rcg.get_ricgraph_properties_hidden()
 as_phrase = ', '.join(str('node.' + prop + ' AS ' + prop) for prop in all_properties)
+as_phrase += ', LABELS(node) AS node_labels'
 
 # Construct Cypher query to get all nodes.
 if int(MAX_NR_ITEMS_TO_EXPORT) > 0:
+    print('You have chosen to set a maximum number of nodes to export.')
     print('Getting properties for ' + str(MAX_NR_ITEMS_TO_EXPORT) + ' nodes...\n')
 else:
     print('Getting properties for ' + str(nr_nodes) + ' nodes...\n')
 cypher_query = 'MATCH (node:RicgraphNode) '
 cypher_query += 'RETURN '
 cypher_query += as_phrase
+cypher_query += ' ORDER BY node._key '
 if int(MAX_NR_ITEMS_TO_EXPORT) > 0:
     cypher_query += ' LIMIT ' + str(MAX_NR_ITEMS_TO_EXPORT)
-# print (cypher_query)
 result_nodes, _, _ = graph.execute_query(query_=cypher_query,
                                          database_=rcg.ricgraph_databasename())
 data_nodes = [record.data() for record in result_nodes]  # Extract data from records.
 df_nodes = pandas.DataFrame(data_nodes)                  # Create Dataframe.
-print(df_nodes)
-rcg.write_dataframe_to_csv(filename=filename_nodes, df=df_nodes)
-print('Done.\n')
 
 # ### Then export edges.
-# Construct Cypher query to get all edges.
+# Construct Cypher query to get the edges.
 if int(MAX_NR_ITEMS_TO_EXPORT) > 0:
-    print('Getting start and end nodes for ' + str(MAX_NR_ITEMS_TO_EXPORT) + ' edges...\n')
+    print('Getting edges connected to the ' + str(MAX_NR_ITEMS_TO_EXPORT)
+          + ' nodes...\n')
+    selected_keys = df_nodes['_key'].tolist()
 else:
     print('Getting start and end nodes for ' + str(nr_edges) + ' edges...\n')
+    selected_keys = []
+
 cypher_query = 'MATCH (node_from:RicgraphNode)-[]->(node_to:RicgraphNode) '
+if int(MAX_NR_ITEMS_TO_EXPORT) > 0:
+    cypher_query += 'WHERE node_from._key IN $selected_keys '
+    cypher_query += 'OR node_to._key IN $selected_keys '
 cypher_query += 'RETURN '
+cypher_query += 'node_from._key AS key_from, '
 cypher_query += 'node_from.name AS name_from, '
 cypher_query += 'node_from.value AS value_from, '
+cypher_query += 'node_to._key AS key_to, '
 cypher_query += 'node_to.name AS name_to, '
 cypher_query += 'node_to.value AS value_to '
 if int(MAX_NR_ITEMS_TO_EXPORT) > 0:
-    cypher_query += ' LIMIT ' + str(MAX_NR_ITEMS_TO_EXPORT)
-# print (cypher_query)
-print('Getting start and end nodes for ' + str(nr_edges) + ' edges...\n')
-result_edges, _, _ = graph.execute_query(query_=cypher_query,
-                                         database_=rcg.ricgraph_databasename())
+    result_edges, _, _ = graph.execute_query(query_=cypher_query,
+                                             selected_keys=selected_keys,
+                                             database_=rcg.ricgraph_databasename())
+else:
+    result_edges, _, _ = graph.execute_query(query_=cypher_query,
+                                             database_=rcg.ricgraph_databasename())
 data_edges = [record.data() for record in result_edges]  # Extract data from records.
 df_edges = pandas.DataFrame(data_edges)                  # Create Dataframe.
+
+# ### Add the nodes at the other end of the edges, if they are not yet
+# ### in the node list. Their own edges are not exported.
+if int(MAX_NR_ITEMS_TO_EXPORT) > 0 and not df_edges.empty:
+    edge_keys = set(df_edges['key_from']) | set(df_edges['key_to'])
+    missing_keys = list(edge_keys - set(selected_keys))
+    print('You have chosen a maximum number of nodes to be exported.')
+    print('We need to get additional nodes that are connected to the exported nodes.')
+    print('Getting properties for ' + str(len(missing_keys))
+          + ' additional nodes...\n')
+    if len(missing_keys) > 0:
+        cypher_query = 'MATCH (node:RicgraphNode) '
+        cypher_query += 'WHERE node._key IN $missing_keys '
+        cypher_query += 'RETURN '
+        cypher_query += as_phrase
+        result_extra, _, _ = graph.execute_query(query_=cypher_query,
+                                                 missing_keys=missing_keys,
+                                                 database_=rcg.ricgraph_databasename())
+        data_extra = [record.data() for record in result_extra]
+        df_extra = pandas.DataFrame(data_extra)
+        df_nodes = pandas.concat([df_nodes, df_extra], ignore_index=True)
+
+# ### Write both files.
+print('These are the nodes to be exported:')
+print(df_nodes)
+rcg.write_dataframe_to_csv(filename=filename_nodes, df=df_nodes)
+
+# Remove 'key_from' and 'key_to' that were added above to this DataFrame.
+df_edges = df_edges[['name_from', 'value_from', 'name_to', 'value_to']]
+print('\nThese are the edges to be exported:')
 print(df_edges)
 rcg.write_dataframe_to_csv(filename=filename_edges, df=df_edges)
 print('Done.\n')
