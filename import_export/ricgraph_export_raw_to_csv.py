@@ -6,7 +6,7 @@
 #
 # MIT License
 # 
-# Copyright (c) 2024 Rik D.T. Janssen
+# Copyright (c) 2024, 2026 Rik D.T. Janssen
 # 
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -45,6 +45,7 @@
 # This script forms a pair with ricgraph_import_raw_from_csv.py.
 #
 # Original version Rik D.T. Janssen, October 2024.
+# Updated December 2026.
 #
 # ########################################################################
 #
