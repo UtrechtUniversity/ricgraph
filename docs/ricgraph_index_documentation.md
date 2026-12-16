@@ -21,7 +21,6 @@ __C__
 - [Construct a Ricgraph from a csv file (construct_ricgraph_from_csv)](../docs/ricgraph_misc_scripts.md#construct-a-ricgraph-from-a-csv-file-construct_ricgraph_from_csv)
 - [Contact](../README.md#contact)
 - [Conventions for names of (sub-)organizations in Ricgraph](../docs/ricgraph_details.md#conventions-for-names-of-sub-organizations-in-ricgraph)
-- [Count the number of organizations that contributed to a category (count_organizations_contributed_to_category)](../docs/ricgraph_misc_scripts.md#count-the-number-of-organizations-that-contributed-to-a-category-count_organizations_contributed_to_category)
 - [Create a Neo4j Community Edition database dump of Ricgraph](../docs/ricgraph_backend_neo4j.md#create-a-neo4j-community-edition-database-dump-of-ricgraph)
 - [Create a Neo4j Desktop database dump of Ricgraph](../docs/ricgraph_backend_neo4j.md#create-a-neo4j-desktop-database-dump-of-ricgraph)
 - [Create a Python virtual environment and install Ricgraph in it](../docs/ricgraph_as_server.md#create-a-python-virtual-environment-and-install-ricgraph-in-it)
@@ -48,7 +47,6 @@ __E__
 - [Example graphs in Ricgraph](../docs/ricgraph_details.md#example-graphs-in-ricgraph)
 - [Execute queries in Bloom](../docs/ricgraph_backend_neo4j.md#execute-queries-in-bloom)
 - [Export nodes and edges to a csv file, raw version (ricgraph_export_raw_to_csv)](../docs/ricgraph_misc_scripts.md#export-nodes-and-edges-to-a-csv-file-raw-version-ricgraph_export_raw_to_csv)
-- [Export nodes to a file (export_person_identifiers and export_person_node_properties)](../docs/ricgraph_misc_scripts.md#export-nodes-to-a-file-export_person_identifiers-and-export_person_node_properties)
 - [Extendability](../docs/ricgraph_comparison.md#extendability)
 - [Extending Ricgraph with new properties in the nodes](../docs/ricgraph_install_configure.md#extending-ricgraph-with-new-properties-in-the-nodes)
 

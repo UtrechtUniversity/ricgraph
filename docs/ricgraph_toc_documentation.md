@@ -110,8 +110,6 @@ This table of contents has been generated automatically.
   - [Construct a Ricgraph from a csv file (construct_ricgraph_from_csv)](../docs/ricgraph_misc_scripts.md#construct-a-ricgraph-from-a-csv-file-construct_ricgraph_from_csv)
   - [Import nodes and edges from a csv file, raw version (ricgraph_import_raw_from_csv)](../docs/ricgraph_misc_scripts.md#import-nodes-and-edges-from-a-csv-file-raw-version-ricgraph_import_raw_from_csv)
   - [Export nodes and edges to a csv file, raw version (ricgraph_export_raw_to_csv)](../docs/ricgraph_misc_scripts.md#export-nodes-and-edges-to-a-csv-file-raw-version-ricgraph_export_raw_to_csv)
-  - [Count the number of organizations that contributed to a category (count_organizations_contributed_to_category)](../docs/ricgraph_misc_scripts.md#count-the-number-of-organizations-that-contributed-to-a-category-count_organizations_contributed_to_category)
-  - [Export nodes to a file (export_person_identifiers and export_person_node_properties)](../docs/ricgraph_misc_scripts.md#export-nodes-to-a-file-export_person_identifiers-and-export_person_node_properties)
   - [Delete personal data from Ricgraph (delete_personal_data)](../docs/ricgraph_misc_scripts.md#delete-personal-data-from-ricgraph-delete_personal_data)
   - [Delete EMPLOYEE_ID nodes from Ricgraph (delete_employeeids)](../docs/ricgraph_misc_scripts.md#delete-employee_id-nodes-from-ricgraph-delete_employeeids)
   - [Rename (sub-)organizations in Ricgraph (rename_organizations)](../docs/ricgraph_misc_scripts.md#rename-sub-organizations-in-ricgraph-rename_organizations)

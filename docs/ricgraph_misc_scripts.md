@@ -19,8 +19,6 @@ On this page, you can find:
   * [Construct a Ricgraph from a csv file (construct_ricgraph_from_csv)](#construct-a-ricgraph-from-a-csv-file-construct_ricgraph_from_csv)
   * [Import nodes and edges from a csv file, raw version (ricgraph_import_raw_from_csv)](#import-nodes-and-edges-from-a-csv-file-raw-version-ricgraph_import_raw_from_csv)
   * [Export nodes and edges to a csv file, raw version (ricgraph_export_raw_to_csv)](#export-nodes-and-edges-to-a-csv-file-raw-version-ricgraph_export_raw_to_csv)
-  * [Count the number of organizations that contributed to a category (count_organizations_contributed_to_category)](#count-the-number-of-organizations-that-contributed-to-a-category-count_organizations_contributed_to_category)
-  * [Export nodes to a file (export_person_identifiers and export_person_node_properties)](#export-nodes-to-a-file-export_person_identifiers-and-export_person_node_properties)
 * Scripts to enhance (finding, enriching, etc.) information (directory *enhance*):
   * [Delete personal data from Ricgraph (delete_personal_data)](#delete-personal-data-from-ricgraph-delete_personal_data)
   * [Delete EMPLOYEE_ID nodes from Ricgraph (delete_employeeids)](#delete-employee_id-nodes-from-ricgraph-delete_employeeids)
@@ -65,10 +63,10 @@ collaborations between:
 
 For more information about collaborations and Ricgraph (including
 the diagrams above), please read
-Rik D.T. Janssen (2025).
-*Utilizing Ricgraph to gain insights into research collaborations across institutions,
-at every organizational level*. [preprint].
-[https://doi.org/10.2139/ssrn.5524439](https://doi.org/10.2139/ssrn.5524439).
+Rik D.T. Janssen (2026). *Multi-source, multi-level, graph-based institutional
+collaboration indicators for research assessment with Ricgraph*. 
+Quantitative Science Studies. 
+[https://doi.org/10.1162/qss.a.524](https://doi.org/10.1162/qss.a.524). 
 
 ```
 Usage:
@@ -233,72 +231,6 @@ The export file containing edges will be a csv file containing exactly four colu
 
 * name_from, value_from: the from node for the edge.
 * name_to, value_to: the to node for the edge.
-
-
-
-## Count the number of organizations that contributed to a category (count_organizations_contributed_to_category)
-To count the number of organizations that contributed to a category, 
-use the script *count_organizations_contributed_to_category.py*.
-You can find this script in the directory *import_export*.
-
-This script 
-counts the (sub-)organizations of persons who have contributed to all nodes of a
-specified category (e.g., *data set* or *software*).
-Both a histogram and a collaboration table will be
-computed and written to a file.
-The histogram contains the count of (sub-)organizations of all nodes of the
-specified category.
-The collaboration table contains the count of (sub-)organizations who have worked
-together on all nodes of the specified category.
-
-What makes this script interesting, is that it also counts collaborations of
-sub-organizations, if you have harvested them. For example, the Research 
-Information System Pure contains a full organization hierarchy for persons.
-After harvesting Pure, Ricgraph contains this organization hierarchy. 
-That is, not only the top level organization, such as *Utrecht University*, 
-but also faculties, departments, units, and chairs.
-Using these sub-organizations, this script is able to show collaborations 
-between e.g. different departments in the same organization. 
-In case you have harvested
-organization hierarchies from different organizations, collaborations between e.g.
-departments of two universities can be shown.
-
-
-```
-Usage:
-count_organizations_contributed_to_category.py [options]
-
-Options:
-  --sort_organization <organization name>
-          Sort the collaboration table on this organization name.
-          If the name has one or more spaces, enclose it with "...".
-          If this option is not present, the script will prompt the user
-          for a name.
-  --category <category>
-          Compute histogram and collaboration table for given category.
-          If the name has one or more spaces, enclose it with "...".
-          If this option is not present, the script will prompt the user
-          for a name.
-```
-
-
-## Export nodes to a file (export_person_identifiers and export_person_node_properties)
-[This is an old script, you might want to use
-[Export nodes and edges to a csv file,
-raw version](#import-nodes-and-edges-from-a-csv-file-raw-version-ricgraph_import_raw_from_csv)].
-
-There are two scripts which allow to export *person* nodes to a csv file. These can be
-found in the directory *import_export*.
-
-* *export_person_identifiers.py*: exports
-  all [person identifiers](ricgraph_details.md#person-identifiers)
-  connected to a *person-root* node.
-* *export_person_node_properties.py*: exports
-  all [node properties](ricgraph_details.md#properties-of-nodes-in-ricgraph)
-  for every *person* node connected to a *person-root* node.
-
-Use the parameter *EXPORT_MAX_RECS* for the number of records to export and
-*EXPORT_FILENAME* for the filename to export at the start of both scripts.
 
 
 ## Delete personal data from Ricgraph (delete_personal_data)
@@ -487,12 +419,18 @@ a rate limit, and that
 you have to set some parameters in *ricgraph.ini*.
 You can find this script in the directory *enhance*.
 
+Note that this script has not been updated since February 2023, it
+may not work. Use it as inspiration for your own scripts.
+
 
 ## Script to find person identifiers pointing to different persons (find_double_pids)
 With the script *find_double_pids.py*, you can check if 
 there are any personal identifiers that are
 pointing to two or more different persons.
 You can find this script in the directory *enhance*.
+
+Note that this script has not been updated since February 2023, it
+may not work. Use it as inspiration for your own scripts.
 
 
 ## Create a table of contents of the Ricgraph documentation (create_toc_documentation)
