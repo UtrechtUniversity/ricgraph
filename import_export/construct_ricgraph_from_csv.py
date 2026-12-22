@@ -207,8 +207,8 @@ result = result.rename(columns={'name_to': 'name2',
                                 'url_asset': 'url_asset2'})
 
 # Add _source (via source_event).
-result['source_event1'] = 'Imported'
-result['source_event2'] = 'Imported'
+result['source_event1'] = rcg.SOURCE_IMPORTED
+result['source_event2'] = rcg.SOURCE_IMPORTED
 
 # Select relevant columns for the final result DataFrame, and reorder.
 result = result[['name1', 'category1', 'value1',
