@@ -110,7 +110,7 @@ from ricgraph_explorer_table import (get_regular_table,
 from ricgraph_explorer_osl import (_oslpage_bp, _osprofileresultpage_bp,
                                    _osdashboardresultpage_bp)
 from ricgraph_explorer_collabs import _collabspage_bp, _collabsresultpage_bp
-from ricgraph_explorer_topics import _termspage_bp
+from ricgraph_explorer_terms import _termspage_bp
 # In PyCharm, the import below generates an "Unused import statement", but it is
 # required. PyCharm doesn't seem to understand the line _ricgraph_explorer.add_api() below.
 from ricgraph_explorer_restapi import (_restapidocpage_bp,

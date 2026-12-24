@@ -49,5 +49,5 @@ from .ricgraph_explorer_restapi import *
 from .ricgraph_explorer_datavis import *
 from .ricgraph_explorer_collabs import *
 from .ricgraph_explorer_osl import *
-from .ricgraph_explorer_topics import *
+from .ricgraph_explorer_terms import *
 from .ricgraph_explorer import *
