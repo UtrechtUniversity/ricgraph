@@ -28,7 +28,7 @@
 #
 # ########################################################################
 #
-# Ricgraph Explorer Topics functions.
+# Ricgraph Explorer Terms functions.
 #
 # For more information about Ricgraph and Ricgraph Explorer,
 # go to https://www.ricgraph.eu and https://docs.ricgraph.eu.
@@ -38,51 +38,51 @@
 # Original version Rik D.T. Janssen, December 2026.
 # Part of this code was written using Claude AI, Dec. 16, 2026.
 #
-# Redesign: type-ahead topic selector with "chips", built for a graph with
-# > 4M nodes, > 12M edges, ~3000+ topics and topics with > 200k neighbors.
+# Design: type-ahead term selector with "chips", built for a graph with
+# > 4M nodes, > 12M edges, ~3000+ terms and terms with > 200k neighbors.
 #
 # ------------------------------------------------------------------------
 # DESIGN OVERVIEW
 # ------------------------------------------------------------------------
-# 1. The list of topics (~3000 strings plus a degree per topic) is loaded
-#    ONCE and cached in memory (see _ensure_topics_loaded()). It is never sent
+# 1. The list of terms (~3000 strings plus a degree per term) is loaded
+#    ONCE and cached in memory (see _ensure_terms_loaded()). It is never sent
 #    to the browser in full.
-# 2. The browser asks /topicspage/suggest while the user types. The server
-#    filters the cached list in memory. When topics have already been
-#    selected, only topics that occur together with the selection are
+# 2. The browser asks /termspage/suggest while the user types. The server
+#    filters the cached list in memory. When terms have already been
+#    selected, only terms that occur together with the selection are
 #    suggested. Finding those needs one database query per selection (see
-#    _find_related_topics()), and the answer is cached, so there is still no
+#    _find_related_terms()), and the answer is cached, so there is still no
 #    database call per keystroke.
-# 3. The browser asks /topicspage/count when the selection changes, to show
+# 3. The browser asks /termspage/count when the selection changes, to show
 #    "Show N items" on the button. This is one capped Cypher
 #    query with a timeout.
-# 4. The results (neighbors of the topics, then person-root nodes) are each found with ONE
-#    Cypher query that starts at the topic with the smallest degree and
+# 4. The results (neighbors of the terms, then person-root nodes) are each found with ONE
+#    Cypher query that starts at the term with the smallest degree and
 #    stops at a LIMIT.
-# 5. The form is still a plain GET with repeated ?topic=... parameters, so
+# 5. The form is still a plain GET with repeated ?term=... parameters, so
 #    URLs stay shareable and bookmarkable.
-# 6. /topicspage/count results and the related topics are kept in the Ricgraph
+# 6. /termspage/count results and the related terms are kept in the Ricgraph
 #    cache (ricgraph_cache.py), which uses Memcached when it is configured in
 #    ricgraph.ini. Memcached is shared by all Gunicorn workers, so a follow-up
 #    request that is handled by another worker still finds the answer. (Without
 #    Memcached, ricgraph_cache.py falls back to a cache per process.) The database
-#    is static, so these never go stale. /topicspage/suggest answers
-#    may be cached by the browser. When the page is loaded with topics already
+#    is static, so these never go stale. /termspage/suggest answers
+#    may be cached by the browser. When the page is loaded with terms already
 #    selected, the page itself passes the result count to the browser,
 #    so the browser does not ask for it again.
-# 7. The page works with one kind of topic at a time (URL parameter name, for
-#    example TOPIC or SDG). The list of topics (per process) and all caches are kept per kind
-#    of topic, so a TOPIC and an SDG with the same value never mix.
+# 7. The page works with one kind of term at a time (URL parameter name, for
+#    example TOPIC or SDG). The list of terms (per process) and all caches are kept per kind
+#    of term, so a TOPIC and an SDG with the same value never mix.
 #
 # ------------------------------------------------------------------------
 # TERMINOLOGY
 # ------------------------------------------------------------------------
-# In this file, a "neighbor" is a node that is directly connected to a TOPIC
+# In this file, a "neighbor" is a node that is directly connected to a term
 # node. A neighbor is for example a DOI node, but it can be any kind of node.
-# The neighbors of the selected topics are what this page shows. In texts that
+# The neighbors of the selected terms are what this page shows. In texts that
 # the user sees, a neighbor is called an "item".
-# A "topic" is a node with category 'topic'. The name of that node is the kind of
-# topic ('TOPIC', 'SDG'). A topic is identified by its kind and its value, which is
+# A "term" is a node with category 'vocabulary'. The name of that node is the kind of
+# term ('TOPIC', 'SDG'). A term is identified by its kind and its value, which is
 # exactly what its _key encodes (value|name). So a TOPIC and an SDG with the same
 # value are different nodes with different keys.
 #
@@ -91,13 +91,13 @@
 # ------------------------------------------------------------------------
 # A1. (confirmed) All nodes have the label RicgraphNode with properties name, category,
 #     value and _key.
-# A2. (confirmed) Topic nodes have category='topic'. Their name is the kind of
-#     topic, for example 'TOPIC' (the subject of an item) or 'SDG' (a sustainable
-#     development goal). Every kind of topic works in the
+# A2. (confirmed) Term nodes have category='vocabulary'. Their name is the kind of
+#     term, for example 'TOPIC' (the subject of an item) or 'SDG' (a sustainable
+#     development goal). Every kind of term works in the
 #     same way. The page works with ONE kind at a time, given by the URL parameter
 #     name.
-# A3. (confirmed) A topic node is DIRECTLY connected to its neighbors: the nodes
-#     that carry that topic. These are DOI nodes, but also other kinds of nodes.
+# A3. (confirmed) A term node is DIRECTLY connected to its neighbors: the nodes
+#     that carry that term. These are DOI nodes, but also other kinds of nodes.
 #     See A8 for the number of relationships of such a link.
 # A4. (confirmed) A neighbor is DIRECTLY connected to its person-root nodes
 #     (name='person-root'). This is also what get_all_personroot_nodes_id()
@@ -107,24 +107,22 @@
 #     points to a Neo4j 5 driver.
 # A6. (confirmed) Ricgraph creates indexes on RicgraphNode(_key), (name), (category) and
 #     (value), see ricgraph_create_indexes() in ricgraph_cypher.py.
-# A7. (confirmed) A topic is only connected to relevant nodes: never to another
-#     topic, and never to a node that is not relevant. So every neighbor of a
-#     topic is a result, and there is no need to filter neighbors on their name.
+# A7. (confirmed) A term is only connected to relevant nodes: never to another
+#     term, and never to a node that is not relevant. So every neighbor of a
+#     term is a result, and there is no need to filter neighbors on their name.
 # A8. (confirmed) Ricgraph stores every link between two nodes as TWO directed
 #     relationships, one in each direction (it creates both, "Neo4j only allows
 #     directed graphs", see create_two_nodes_and_edge() in ricgraph_graphdb.py).
-#     A check on a topic gave: all relationships 6, outgoing 3, incoming 3. So a
-#     pattern without direction, such as (a)--(b), finds every neighbor TWICE, and
-#     a directed pattern, such as (a)-->(b), finds it once. We use directed
-#     patterns, and the degree of a topic is its number of outgoing relationships.
+#     We use directed
+#     patterns, and the degree of a term is its number of outgoing relationships.
 #     Ricgraph's own get_all_neighbor_nodes_id() also uses a directed pattern.
 #
 # About _key: it is the composite key of a node, created by
 # create_ricgraph_key(name, value) = value.lower() + '|' + name.lower(),
-# for example 'climate change|topic'. It is indexed, so a lookup on _key is
-# a single index seek. Because it is lowercase, a topic is found regardless
+# for example 'climate change|term'. It is indexed, so a lookup on _key is
+# a single index seek. Because it is lowercase, a term is found regardless
 # of the case of the value in the URL. We use _key for every lookup of ONE
-# specific topic, and name and category only to list all topics of one kind.
+# specific term, and name and category only to list all terms of one kind.
 #
 # Prefix a query with PROFILE in Neo4j Browser to see the plan and db hits.
 #
@@ -163,123 +161,123 @@ from ricgraph_explorer_utils import (get_url_parameter_list, get_url_page_params
                                      get_url_query_params)
 from ricgraph_explorer_table import get_regular_table
 
-_topicspage_bp = Blueprint(name='topicspage', import_name=__name__)
+_termspage_bp = Blueprint(name='termspage', import_name=__name__)
 
 
 # Should be moved to ricgraph_explorer_constants.py
 
-# The category of all kinds of topics.
-TOPIC_CATEGORY = 'vocabulary'
+# The category of all kinds of terms.
+TERM_CATEGORY = 'vocabulary'
 
-# Maximum number of topics a user can select.
-TOPIC_MAX_SELECTED = 10
+# Maximum number of terms a user can select.
+TERMS_MAX_SELECTED = 10
 
 # Number of characters the user must type before suggestions are requested.
-TOPIC_MIN_CHARS_FOR_SUGGESTIONS = 2
+TERMS_MIN_CHARS_FOR_SUGGESTIONS = 2
 
 # Maximum number of suggestions returned to the browser.
-TOPIC_MAX_SUGGESTIONS = 15
+TERMS_MAX_SUGGESTIONS = 15
 
 # The count shown on the search button is capped. The query stops after
-# TOPIC_COUNT_CAP + 1 matches, and the UI then shows "1,000+".
-TOPIC_COUNT_CAP = 1000
+# TERMS_COUNT_CAP + 1 matches, and the UI then shows "1,000+".
+TERMS_COUNT_CAP = 1000
 
 # Interactive count query must not run longer than this. If it does, the UI
 # shows "Show items" without a number.
-TOPIC_COUNT_TIMEOUT_SECONDS = 5
+TERMS_COUNT_TIMEOUT_SECONDS = 5
 
 # The browser may reuse a suggestion answer for this many seconds, for example
 # when the user backspaces to text they typed before.
-TOPIC_SUGGEST_BROWSER_CACHE_SECONDS = 60
+TERMS_SUGGEST_BROWSER_CACHE_SECONDS = 60
 
-# Maximum number of neighbors that are scanned to find the related topics. It keeps
-# the query fast for broad selections (topics with > 200k neighbors). The
+# Maximum number of neighbors that are scanned to find the related terms. It keeps
+# the query fast for broad selections (terms with > 200k neighbors). The
 # trade-off is that for a very broad selection (more neighbors than this) the list
-# of related topics may miss rare topics, and the numbers are counted in a
+# of related terms may miss rare terms, and the numbers are counted in a
 # sample of the neighbors. The dropdown then shows the numbers with a ~ to say that
 # they are approximate.
-TOPIC_RELATED_MAX_NEIGHBORS = 5000
+TERMS_RELATED_MAX_NEIGHBORS = 5000
 
-# The related topics query must not run longer than this. If it does, the
-# dropdown falls back to suggesting all topics, as if nothing was selected.
-TOPIC_RELATED_TIMEOUT_SECONDS = 3
+# The related terms query must not run longer than this. If it does, the
+# dropdown falls back to suggesting all terms, as if nothing was selected.
+TERMS_RELATED_TIMEOUT_SECONDS = 3
 
-# If the related topics query failed or timed out, that is remembered for this
+# If the related terms query failed or timed out, that is remembered for this
 # many seconds (so every keystroke does not wait for the timeout again), and
 # after that the query is tried again. A timeout can be caused by a cold
 # database cache the first time, so it must not be remembered forever.
-TOPIC_RELATED_FAILURE_RETRY_SECONDS = 60
+TERMS_RELATED_FAILURE_RETRY_SECONDS = 60
 
 
 # Should stay in this file.
 # ########################################################################
-# Various topic caches
+# Various term caches
 # ########################################################################
 # Cache 1.
-# The two dicts _topics and _degree_by_value below are deliberately NOT in the Ricgraph
+# The two dicts _terms and _degree_by_value below are deliberately NOT in the Ricgraph
 # cache. They are read-only and are loaded once per process (so once per Gunicorn
-# worker) by _ensure_topics_loaded(). They are used on every keystroke, and
-# fetching and deserializing ~3000 topics (about 375 KB) from Memcached for
+# worker) by _ensure_terms_loaded(). They are used on every keystroke, and
+# fetching and deserializing ~3000 terms (about 375 KB) from Memcached for
 # every keystroke would be slower than the one-time load per worker.
 #
-# A dict that maps the name of a kind of topic (for example 'TOPIC' or 'SDG') to
+# A dict that maps the name of a kind of term (for example 'TOPIC' or 'SDG') to
 # a list of dicts, sorted on lowercase value.
-# That list has one dict per topic of that kind, with its value, a lowercase
+# That list has one dict per term of that kind, with its value, a lowercase
 # version of the value, and its degree, sorted alphabetically and used to
 # produce the type-ahead suggestions.
-_topics: Dict[str, List[dict]] = {}
+_terms: Dict[str, List[dict]] = {}
 
 # Cache 2.
-# A dict that maps the name of a kind of topic to a dict that maps each topic's
+# A dict that maps the name of a kind of term to a dict that maps each term's
 # value to its degree, so _build_neighbor_match() can quickly find the rarest
-# selected topic.
+# selected term.
 _degree_by_value: Dict[str, Dict[str, int]] = {}
 
 # Cache 3.
-# Cache for the count of neighbors for a selection of topics.
+# Cache for the count of neighbors for a selection of terms.
 # It lives in the Ricgraph cache (ricgraph_cache.py), under a key that is made by
-# _make_cache_key() from the kind of topic and the sorted selected topics. The
-# kind of topic is part of the key, because a TOPIC and an SDG can have the
+# _make_cache_key() from the kind of term and the sorted selected terms. The
+# kind of term is part of the key, because a TOPIC and an SDG can have the
 # same value. The cached value is a dict {'count': number of neighbors, or None
-# if the query failed or timed out}. It lets _count_neighbors_for_topics() skip
+# if the query failed or timed out}. It lets _count_neighbors_for_terms() skip
 # the database query when the same selection comes up again, also when the
 # request is handled by another Gunicorn worker.
 #
 # This is what it does.
 # 1. The button shows a number
-# When you pick topics, the button changes to something like "Show 42
+# When you pick terms, the button changes to something like "Show 42
 # items". To get that number, the browser asks the server how many items
-# the selection has, and the server asks the database. For broad topics this
+# the selection has, and the server asks the database. For broad terms this
 # can take a moment, and meanwhile the user sees "Counting matching
 # items...". The cache saves users from waiting twice for the same answer when
-# they add and remove topics. Everything still works without it.
+# they add and remove terms. Everything still works without it.
 #
 # An example.
 # a. You pick climate change and machine learning. The status line says
 # "Counting..." for a second or two, then the button shows "Show 42 items".
 # The server asked the database and remembered the answer, 42, for
-# this exact pair of topics.
+# this exact pair of terms.
 # b. You add energy. This is a new selection, so the server asks the database
 # again, and you wait again. The answer is 7.
 # c. You think 7 is too few and remove energy. Your selection is the same pair as
 # in step (a), so the number appears instantly.
-# d. Later, another user picks the same two topics (possibly on another
+# d. Later, another user picks the same two terms (possibly on another
 # Gunicorn worker) and also gets the number instantly.
-TOPIC_CACHE_PREFIX_COUNT = 'ricgraph_explorer_topics_count_'
+TERMS_CACHE_PREFIX_COUNT = 'ricgraph_explorer_terms_count_'
 
 # Cache 4.
-# Cache for the related topics of a selection of topics. It lives in the Ricgraph
+# Cache for the related terms of a selection of terms. It lives in the Ricgraph
 # cache (ricgraph_cache.py), under a key made by _make_cache_key() from the kind
-# of topic and the sorted selected topics. The cached value is a dict
-# {'related': {topic value: number of neighbors it shares with the selection},
-#  'approximate': True if the selection has more than TOPIC_RELATED_MAX_NEIGHBORS
+# of term and the sorted selected terms. The cached value is a dict
+# {'related': {term value: number of neighbors it shares with the selection},
+#  'approximate': True if the selection has more than TERMS_RELATED_MAX_NEIGHBORS
 # neighbors, so that the numbers were counted in a sample}. It lets
-# _find_related_topics() skip the database query when the same selection comes
+# _find_related_terms() skip the database query when the same selection comes
 # up again, also when the request is handled by another Gunicorn worker.
 #
 # This is what it does.
 # 1. You pick climate change. You type 'ene' in the search field. The server
-# asks the database which topics occur together with climate change, and
+# asks the database which terms occur together with climate change, and
 # remembers the answer. This takes a moment (the first time).
 # 2. You type 'ener', 'energ', ... Each keystroke asks the server for
 # suggestions, but the selection has not changed, so the answer comes from
@@ -288,90 +286,90 @@ TOPIC_CACHE_PREFIX_COUNT = 'ricgraph_explorer_topics_count_'
 # as in step 1, so there is no waiting either.
 #
 # Like the count cache, the database is static, so there is no expiry time.
-TOPIC_CACHE_PREFIX_RELATED = 'ricgraph_explorer_topics_related_'
+TERMS_CACHE_PREFIX_RELATED = 'ricgraph_explorer_terms_related_'
 
 # Cache 5.
-# Failures of the related topics query are not kept under TOPIC_CACHE_PREFIX_RELATED,
-# because they are only remembered for TOPIC_RELATED_FAILURE_RETRY_SECONDS. They
+# Failures of the related terms query are not kept under TERMS_CACHE_PREFIX_RELATED,
+# because they are only remembered for TERMS_RELATED_FAILURE_RETRY_SECONDS. They
 # are kept under this prefix, as a dict {'failed_at': time.time() of the failure}.
-TOPIC_CACHE_PREFIX_RELATED_FAILED = 'ricgraph_explorer_topics_related_failed_'
+TERMS_CACHE_PREFIX_RELATED_FAILED = 'ricgraph_explorer_terms_related_failed_'
 # End of all caches.
 
 
 
 # Should be moved to ricgraph_explorer_cypher.py.
-def load_topics_degrees(topic_name: str) -> Tuple[List[dict], Dict[str, int]]:
-    """Read all topics of one kind (for example 'TOPIC' or 'SDG') with their degree from Ricgraph.
+def load_terms_degrees(term_name: str) -> Tuple[List[dict], Dict[str, int]]:
+    """Read all terms of one kind (for example 'TOPIC' or 'SDG') with their degree from Ricgraph.
     Note that these will never change in a run of Ricgraph Explorer
     (only after a new harvest).
 
-    CYPHER QUERY 1: all topics with their degree (= number of neighbors).
+    CYPHER QUERY 1: all terms with their degree (= number of neighbors).
 
     Purpose:
-      Fill the in-memory topic cache used for type-ahead suggestions and for
-      choosing the "rarest" topic in the search queries.
+      Fill the in-memory term cache used for type-ahead suggestions and for
+      choosing the "rarest" term in the search queries.
 
     Why this shape:
-      - MATCH on name=$topic_name AND category=$topic_category uses the index on name
-        (assumption A6) and touches only the topics of this kind (for example ~3000
+      - MATCH on name=$term_name AND category=$term_category uses the index on name
+        (assumption A6) and touches only the terms of this kind (for example ~3000
         nodes), not the 4M+ nodes.
       - COUNT { (t)-->() } is a COUNT subquery. For a bare relationship count
         on one node, Neo4j reads the node's degree from its relationship
         chain / degree store instead of traversing 200k relationships, so
-        this is fast even for huge topics. (A MATCH (t)-[r]->() ... count(r)
+        this is fast even for huge terms. (A MATCH (t)-[r]->() ... count(r)
         can be slower because it may expand every relationship.)
       - Only OUTGOING relationships are counted (-->). Ricgraph stores every link
         as two directed relationships (A8), so counting both directions (--)
         would give TWICE the number of neighbors.
-      - The degree is the number of neighbors of the topic. So it is the number
-        of items found when only this topic is selected. It is used for
+      - The degree is the number of neighbors of the term. So it is the number
+        of items found when only this term is selected. It is used for
         (a) ranking suggestions by popularity, (b) the number in the dropdown,
-        and (c) choosing the rarest topic.
-      - DISTINCT is not needed: (name, category, value) identifies a topic
+        and (c) choosing the rarest term.
+      - DISTINCT is not needed: (name, category, value) identifies a term
         node, but we keep a Python-side dict keyed on value anyway.
 
     Cost: ~3000 index lookups + 3000 degree reads.
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'.
-    :return: tuple (topics, degree_by_value). topics is a list of dicts
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'.
+    :return: tuple (terms, degree_by_value). terms is a list of dicts
         {'value', 'value_lc', 'degree'}, sorted case-insensitively.
     """
     graph = get_ricgraph_explorer_global(name='graph')
     if graph is None:
-        print('load_topics_degrees(): Error: graph has not been initialized or opened.')
+        print('load_terms_degrees(): Error: graph has not been initialized or opened.')
         return [], {}
 
     cypher_query = 'MATCH (node:RicgraphNode) '
-    cypher_query += 'WHERE node.name=$topic_name AND node.category=$topic_category '
+    cypher_query += 'WHERE node.name=$term_name AND node.category=$term_category '
     cypher_query += 'RETURN node.value AS value, COUNT{(node)-->()} AS degree '
     records, _, _ = graph.execute_query(query_=cypher_query,
-                                        topic_name=topic_name,
-                                        topic_category=TOPIC_CATEGORY,
+                                        term_name=term_name,
+                                        term_category=TERM_CATEGORY,
                                         database_=ricgraph_databasename())
     if len(records) == 0:
-        print('load_topics_degrees(): Error, could not load topics and their degrees for name '
-              + topic_name + '.')
+        print('load_terms_degrees(): Error, could not load terms and their degrees for name '
+              + term_name + '.')
         return [], {}
 
-    topics: List[dict] = []
+    terms: List[dict] = []
     degree_by_value: Dict[str, int] = {}
     for record in records:
         value = record['value']
         degree = int(record['degree'] or 0)
-        topics.append({'value': value, 'value_lc': value.lower(), 'degree': degree})
+        terms.append({'value': value, 'value_lc': value.lower(), 'degree': degree})
         degree_by_value[value] = degree
 
-    topics.sort(key=lambda x: x['value_lc'])
-    return topics, degree_by_value
+    terms.sort(key=lambda x: x['value_lc'])
+    return terms, degree_by_value
 
 
 # Should be moved to ricgraph_explorer_cypher.py.
-def _build_neighbor_match(topic_name: str, selected_topics: List[str]) -> Tuple[str, dict]:
-    """Build the MATCH/WHERE part of the "neighbors that have ALL topics" query.
+def _build_neighbor_match(term_name: str, selected_terms: List[str]) -> Tuple[str, dict]:
+    """Build the MATCH/WHERE part of the "neighbors that have ALL terms" query.
 
-    CYPHER QUERY 2: neighbors that carry ALL selected topics.
+    CYPHER QUERY 2: neighbors that carry ALL selected terms.
 
-    Example for topics [A, B, C], where A has the lowest degree:
+    Example for terms [A, B, C], where A has the lowest degree:
 
         MATCH (rarest:RicgraphNode {_key: $rarest_key})
         MATCH (rarest)-->(neighbor:RicgraphNode)
@@ -379,58 +377,58 @@ def _build_neighbor_match(topic_name: str, selected_topics: List[str]) -> Tuple[
           AND EXISTS { (neighbor)-->(:RicgraphNode {_key: $other_key_1}) }
 
     Why this shape (this is the core of the performance work):
-      - START AT THE RAREST TOPIC (lowest degree, taken from the cache). The
-        work is then bounded by the degree of the smallest selected topic,
-        not the largest. Selecting a 200k topic plus a 300-neighbor topic costs
+      - START AT THE RAREST TERM (lowest degree, taken from the cache). The
+        work is then bounded by the degree of the smallest selected term,
+        not the largest. Selecting a 200k term plus a 300-neighbor term costs
         ~300 steps, not 200k.
       - THE ANCHOR IS FOUND ON _key. _key is indexed (A6) and unique per node,
-        so this is one index seek that returns exactly one node. A topic is identified
+        so this is one index seek that returns exactly one node. A term is identified
         by its name (the kind, for example 'TOPIC' or 'SDG') and its value, and that is exactly what _key
         encodes, so name and category do not need to be repeated.
-      - THE OTHER TOPICS ARE CHECKED FROM THE NEIGHBOR SIDE with EXISTS { }.
-        A neighbor (for example a DOI) has few edges (a handful of topics,
-        authors, ...), so "does this neighbor have topic X?" costs a few edge
-        lookups. Checking from the topic side would mean searching through the
+      - THE OTHER TERMS ARE CHECKED FROM THE NEIGHBOR SIDE with EXISTS { }.
+        A neighbor (for example a DOI) has few edges (a handful of terms,
+        authors, ...), so "does this neighbor have term X?" costs a few edge
+        lookups. Checking from the term side would mean searching through the
         200k edges of X. This assumes that neighbors have few edges. If a
         neighbor can have very many edges, this check is more expensive for it.
         The inner node is identified on _key too, so any other node next to
         the neighbor is rejected on one property comparison.
       - EXISTS { } stops at the first match and does not multiply rows, so
-        there is no row explosion and no need for DISTINCT per topic.
-      - Topic keys are PARAMETERS ($rarest_key, $other_key_0, ...), never
+        there is no row explosion and no need for DISTINCT per term.
+      - Term keys are PARAMETERS ($rarest_key, $other_key_0, ...), never
         concatenated into the query text, so there is no Cypher injection.
-        Only the NUMBER of EXISTS clauses is dynamic (at most TOPIC_MAX_SELECTED - 1).
+        Only the NUMBER of EXISTS clauses is dynamic (at most TERMS_MAX_SELECTED - 1).
       - The patterns are DIRECTED (-->). Ricgraph stores every link in both
         directions (A8), so (rarest)-->(neighbor) finds each neighbor exactly
         once. A pattern without direction (--) would find every neighbor twice
         and read twice as many relationships.
       - There is no filter on the name or category of the neighbor: every
-        neighbor of a topic is a result (A7).
+        neighbor of a term is a result (A7).
       - The database does the AND, and it can stop early via LIMIT in the caller.
-      - The key is lowercase (see create_ricgraph_key()), so a topic is found
+      - The key is lowercase (see create_ricgraph_key()), so a term is found
         whatever the case of the value that was used in the URL.
 
-    If the topic does not exist the anchor MATCH returns no rows, which is
+    If the term does not exist the anchor MATCH returns no rows, which is
     the correct AND result (empty).
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'.
-    :param selected_topics: topic values (at least one).
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'.
+    :param selected_terms: term values (at least one).
     :return: tuple (cypher_match_text, parameters).
     """
-    degree_by_value = _degree_by_value.get(topic_name, {})
-    ordered = sorted(selected_topics,
+    degree_by_value = _degree_by_value.get(term_name, {})
+    ordered = sorted(selected_terms,
                      key=lambda v: degree_by_value.get(v, float('inf')))
     rarest = ordered[0]
     others = ordered[1:]
 
     cypher_query = 'MATCH (rarest:RicgraphNode {_key: $rarest_key}) '
     cypher_query += 'MATCH (rarest)-->(neighbor:RicgraphNode) '
-    params: dict = {'rarest_key': create_ricgraph_key(name=topic_name, value=rarest)}
+    params: dict = {'rarest_key': create_ricgraph_key(name=term_name, value=rarest)}
 
     conditions = []
-    for i, topic_value in enumerate(others):
+    for i, term_value in enumerate(others):
         param_name = 'other_key_' + str(i)
-        params[param_name] = create_ricgraph_key(name=topic_name, value=topic_value)
+        params[param_name] = create_ricgraph_key(name=term_name, value=term_value)
         conditions.append('EXISTS { (neighbor)-->(:RicgraphNode {_key: $' + param_name + '}) }')
     if len(conditions) > 0:
         cypher_query += 'WHERE ' + ' AND '.join(conditions) + ' '
@@ -439,8 +437,8 @@ def _build_neighbor_match(topic_name: str, selected_topics: List[str]) -> Tuple[
 
 
 # Should be moved to ricgraph_explorer_cypher.py.
-def _count_neighbors_for_topics(topic_name: str, selected_topics: List[str]) -> Optional[int]:
-    """Count neighbors matching ALL topics, stopping after TOPIC_COUNT_CAP + 1.
+def _count_neighbors_for_terms(term_name: str, selected_terms: List[str]) -> Optional[int]:
+    """Count neighbors matching ALL terms, stopping after TERMS_COUNT_CAP + 1.
 
     CYPHER QUERY 3: capped count for the "Show N items" button.
 
@@ -450,22 +448,22 @@ def _count_neighbors_for_topics(topic_name: str, selected_topics: List[str]) -> 
 
     Why this shape:
       - LIMIT inside the pipeline (before count) makes Neo4j stop expanding
-        as soon as TOPIC_COUNT_CAP + 1 neighbors have been found. For a broad
+        as soon as TERMS_COUNT_CAP + 1 neighbors have been found. For a broad
         selection this takes milliseconds, whereas an uncapped count(neighbor)
-        over a 200k topic would touch 200k+ relationships.
-      - We ask for TOPIC_COUNT_CAP + 1 so the caller can tell "exactly 1000" from
+        over a 200k term would touch 200k+ relationships.
+      - We ask for TERMS_COUNT_CAP + 1 so the caller can tell "exactly 1000" from
         "more than 1000" (shown as "1,000+").
       - DISTINCT is a safeguard against a neighbor being reached twice (for
         instance if a link had duplicate relationships), so the count cannot
         be too high.
-      - A server-side transaction timeout (TOPIC_COUNT_TIMEOUT_SECONDS), set by
+      - A server-side transaction timeout (TERMS_COUNT_TIMEOUT_SECONDS), set by
         wrapping the query text in a Neo4j Query object, guards the
         interactive endpoint: worst case is a missing number in the UI, not
         a hung page.
 
     Caching:
       - The result is kept in the Ricgraph cache (ricgraph_cache.py), keyed on the
-        kind of topic and the sorted topics (see _make_cache_key()).
+        kind of term and the sorted terms (see _make_cache_key()).
         Adding and removing the same chip several times, or two users
         looking at the same selection, then costs one query. With Memcached
         configured, the cache is shared by all Gunicorn workers, so it does
@@ -475,17 +473,17 @@ def _count_neighbors_for_topics(topic_name: str, selected_topics: List[str]) -> 
       - A failure or timeout (None) is cached too, otherwise every chip click
         on a selection that is too slow would wait for the timeout again.
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'.
-    :param selected_topics: topic values (at least one).
-    :return: count (max TOPIC_COUNT_CAP + 1), or None if the query failed or timed
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'.
+    :param selected_terms: term values (at least one).
+    :return: count (max TERMS_COUNT_CAP + 1), or None if the query failed or timed
         out, or if the graph is not available.
     """
-    if len(selected_topics) == 0:
+    if len(selected_terms) == 0:
         return 0
 
-    cache_key = _make_cache_key(TOPIC_CACHE_PREFIX_COUNT,
-                                topic_name,
-                                selected_topics)
+    cache_key = _make_cache_key(TERMS_CACHE_PREFIX_COUNT,
+                                term_name,
+                                selected_terms)
     # ricgraph_cache_item_read() returns '' if the key is not in the cache.
     cached = ricgraph_cache_item_read(key=cache_key)
     if isinstance(cached, dict) and 'count' in cached:
@@ -493,17 +491,17 @@ def _count_neighbors_for_topics(topic_name: str, selected_topics: List[str]) -> 
 
     graph = get_ricgraph_explorer_global(name='graph')
     if graph is None:
-        print('_count_neighbors_for_topics(): Error: graph has not been initialized or opened.')
+        print('_count_neighbors_for_terms(): Error: graph has not been initialized or opened.')
         return None
 
-    match_text, params = _build_neighbor_match(topic_name, selected_topics)
+    match_text, params = _build_neighbor_match(term_name, selected_terms)
     cypher_query = match_text
     cypher_query += 'WITH DISTINCT neighbor LIMIT $cap_plus_one '
     cypher_query += 'RETURN count(neighbor) AS nr '
 
     # Why the count needs a timeout
     # The count runs every time the user adds or removes a chip, while they
-    # wait for the button label. For a selection of broad topics that rarely
+    # wait for the button label. For a selection of broad terms that rarely
     # occur together, Neo4j may have to walk a very large number of neighbors and
     # may never reach 1,000 matches. Without a time limit that query could run
     # for a long time, and each chip click could start another one. With the
@@ -514,13 +512,13 @@ def _count_neighbors_for_topics(topic_name: str, selected_topics: List[str]) -> 
     # wait 5 seconds again.
     try:
         query = Query(cast(LiteralString, cypher_query),
-                      timeout=TOPIC_COUNT_TIMEOUT_SECONDS)
+                      timeout=TERMS_COUNT_TIMEOUT_SECONDS)
         records, _, _ = graph.execute_query(query_=query,
-                                            cap_plus_one=TOPIC_COUNT_CAP + 1,
+                                            cap_plus_one=TERMS_COUNT_CAP + 1,
                                             **params,
                                             database_=ricgraph_databasename())
     except Exception as e:
-        print('\n_count_neighbors_for_topics(): Error or timeout: ' + str(e) + '\n')
+        print('\n_count_neighbors_for_terms(): Error or timeout: ' + str(e) + '\n')
         ricgraph_cache_item_create(key=cache_key, value={'count': None})
         return None
 
@@ -530,10 +528,10 @@ def _count_neighbors_for_topics(topic_name: str, selected_topics: List[str]) -> 
 
 
 # Should be moved to ricgraph_explorer_cypher.py.
-def _find_neighbors_for_topics(topic_name: str,
-                               selected_topics: List[str],
-                               max_nr_items: int = MAX_ITEMS_TO_RETURN) -> Tuple[List[Node], bool]:
-    """Find neighbors that match ALL selected topics (AND relation).
+def _find_neighbors_for_terms(term_name: str,
+                              selected_terms: List[str],
+                              max_nr_items: int = MAX_ITEMS_TO_RETURN) -> Tuple[List[Node], bool]:
+    """Find neighbors that match ALL selected terms (AND relation).
 
     CYPHER QUERY 4: the neighbors themselves.
 
@@ -557,25 +555,25 @@ def _find_neighbors_for_topics(topic_name: str,
         "ORDER BY neighbor.value" and accept the cost for broad selections.
       - max_nr_items = 0 means "no limit", like everywhere in Ricgraph Explorer.
         The query then has no LIMIT and returns ALL neighbors of the selection.
-        For a selection of broad topics (topics with > 200k neighbors) that can
+        For a selection of broad terms (terms with > 200k neighbors) that can
         be very slow, use a lot of memory and run into the timeout of the web
         server.
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'.
-    :param selected_topics: topic values.
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'.
+    :param selected_terms: term values.
     :param max_nr_items: maximum number of neighbors to return, 0 means no limit.
     :return: tuple (neighbor_nodes, truncated). truncated is True if more
         neighbors exist than were returned. It is always False if max_nr_items is 0.
     """
-    if len(selected_topics) == 0:
+    if len(selected_terms) == 0:
         return [], False
 
     graph = get_ricgraph_explorer_global(name='graph')
     if graph is None:
-        print('_find_neighbors_for_topics(): Error: graph has not been initialized or opened.')
+        print('_find_neighbors_for_terms(): Error: graph has not been initialized or opened.')
         return [], False
 
-    match_text, params = _build_neighbor_match(topic_name, selected_topics)
+    match_text, params = _build_neighbor_match(term_name, selected_terms)
     cypher_query = match_text
     cypher_query += 'RETURN DISTINCT neighbor '
     if max_nr_items > 0:
@@ -618,15 +616,15 @@ def _find_personroots_for_neighbors(neighbor_nodes: List[Node],
         per id (NodeByElementIdSeek). No label scan, no property scan.
       - The name 'person-root' is passed as a parameter ($personroot_name) from
         Ricgraph's own constant PERSON_NAME_PERSON_ROOT, not typed here.
-      - The hop starts at a neighbor, which has few edges, and never visits a topic
+      - The hop starts at a neighbor, which has few edges, and never visits a term
         node. So the cost is (number of neighbors) x (edges per neighbor), independent
-        of the degree of the topics (up to 200k).
+        of the degree of the terms (up to 200k).
       - WITH DISTINCT removes duplicate person-roots (one person-root can be
         connected to many of the neighbors) BEFORE sorting, so fewer rows are
         sorted. The ORDER BY is in a separate RETURN, because after
         "RETURN DISTINCT" an ORDER BY can only use what was projected.
       - Sorting is fine here: the set comes from the neighbors that are shown (at
-        most max_nr_items of them, unless that is 0), not from a topic with
+        most max_nr_items of them, unless that is 0), not from a term with
         200k neighbors.
       - toLower() makes the order case-insensitive.
       - $limit protects the page from an overly large table. It is only used
@@ -669,81 +667,81 @@ def _find_personroots_for_neighbors(neighbor_nodes: List[Node],
 
 
 # Should be moved to ricgraph_explorer_cypher.py.
-def _find_related_topics(topic_name: str,
-                         selected_topics: List[str]) -> Optional[Tuple[Dict[str, int], bool]]:
-    """Find topics that occur on neighbors that have ALL selected topics.
+def _find_related_terms(term_name: str,
+                         selected_terms: List[str]) -> Optional[Tuple[Dict[str, int], bool]]:
+    """Find terms that occur on neighbors that have ALL selected terms.
 
-    CYPHER QUERY 6: topics related to the selected topics.
+    CYPHER QUERY 6: terms related to the selected terms.
 
         <match from _build_neighbor_match()>
         WITH DISTINCT neighbor LIMIT $max_neighbors_plus_one
         WITH collect(neighbor) AS neighbors
         UNWIND neighbors[0..$max_neighbors] AS neighbor
-        MATCH (neighbor)-->(t:RicgraphNode {name: $topic_name, category: $topic_category})
+        MATCH (neighbor)-->(t:RicgraphNode {name: $term_name, category: $term_category})
         WHERE NOT t.value IN $selected
         RETURN t.value AS value, count(DISTINCT neighbor) AS shared, size(neighbors) AS nr_scanned
 
     Purpose:
-      Used by the dropdown (/topicspage/suggest). After the user has selected
-      one or more topics, only topics that can still give results are
-      suggested. Without this, the user could select a combination of topics
+      Used by the dropdown (/termspage/suggest). After the user has selected
+      one or more terms, only terms that can still give results are
+      suggested. Without this, the user could select a combination of terms
       that has no items.
 
     Why this shape:
       - SAME RAREST-FIRST STRATEGY AS _build_neighbor_match(): the neighbors are found
-        starting at the selected topic with the lowest degree, and the other
-        selected topics are checked from the neighbor side with EXISTS { }.
-      - LIMIT (TOPIC_RELATED_MAX_NEIGHBORS + 1) BEFORE the second MATCH. A neighbor has
+        starting at the selected term with the lowest degree, and the other
+        selected terms are checked from the neighbor side with EXISTS { }.
+      - LIMIT (TERMS_RELATED_MAX_NEIGHBORS + 1) BEFORE the second MATCH. A neighbor has
         few edges, so the cost of this query is about (number of neighbors scanned)
-        x (edges per neighbor), and never depends on a topic with 200k neighbors.
+        x (edges per neighbor), and never depends on a term with 200k neighbors.
       - THE EXTRA NEIGHBOR tells us if the selection is broader than
-        TOPIC_RELATED_MAX_NEIGHBORS. collect() puts the neighbors in a list, size(neighbors) AS
-        nr_scanned returns how many were found (at most TOPIC_RELATED_MAX_NEIGHBORS + 1),
-        and only the first TOPIC_RELATED_MAX_NEIGHBORS of them are used (neighbors[0..$max_neighbors]).
-        If nr_scanned > TOPIC_RELATED_MAX_NEIGHBORS the result is approximate: rare
-        topics may be missing and the shared counts may be too low. The
+        TERMS_RELATED_MAX_NEIGHBORS. collect() puts the neighbors in a list, size(neighbors) AS
+        nr_scanned returns how many were found (at most TERMS_RELATED_MAX_NEIGHBORS + 1),
+        and only the first TERMS_RELATED_MAX_NEIGHBORS of them are used (neighbors[0..$max_neighbors]).
+        If nr_scanned > TERMS_RELATED_MAX_NEIGHBORS the result is approximate: rare
+        terms may be missing and the shared counts may be too low. The
         dropdown then shows the numbers with a ~.
-      - THE SECOND HOP STARTS AT A NEIGHBOR, not at a topic. It never visits the
-        edges of a large topic.
+      - THE SECOND HOP STARTS AT A NEIGHBOR, not at a term. It never visits the
+        edges of a large term.
       - count(DISTINCT neighbor) is the number of neighbors of the selection that also
-        have that topic. It is shown in the dropdown instead of the degree.
-      - WHERE NOT t.value IN $selected: topics that are already selected are not
-        suggested again. _search_topics() also does this, so this only saves
+        have that term. It is shown in the dropdown instead of the degree.
+      - WHERE NOT t.value IN $selected: terms that are already selected are not
+        suggested again. _search_terms() also does this, so this only saves
         sending them back.
-      - name AND category are used for the topic nodes (like in
-        load_topics_degrees()), so a node that is not a topic is rejected
+      - name AND category are used for the term nodes (like in
+        load_terms_degrees()), so a node that is not a term is rejected
         on a property comparison.
       - All values are PARAMETERS, so there is no Cypher injection.
-      - A server-side transaction timeout (TOPIC_RELATED_TIMEOUT_SECONDS), set by
+      - A server-side transaction timeout (TERMS_RELATED_TIMEOUT_SECONDS), set by
         wrapping the query text in a Neo4j Query object, guards the interactive
-        endpoint: worst case is that the dropdown shows all topics.
+        endpoint: worst case is that the dropdown shows all terms.
 
     Caching:
-      - The result is kept in the Ricgraph cache (ricgraph_cache.py), keyed on the kind of topic
-        and the sorted topics, see the explanation at TOPIC_CACHE_PREFIX_RELATED. The
+      - The result is kept in the Ricgraph cache (ricgraph_cache.py), keyed on the kind of term
+        and the sorted terms, see the explanation at TERMS_CACHE_PREFIX_RELATED. The
         database is static, so it never goes stale.
       - A failure or timeout is NOT kept under that key. It is remembered under
-        TOPIC_CACHE_PREFIX_RELATED_FAILED for TOPIC_RELATED_FAILURE_RETRY_SECONDS, so that every
+        TERMS_CACHE_PREFIX_RELATED_FAILED for TERMS_RELATED_FAILURE_RETRY_SECONDS, so that every
         keystroke on a selection that is too slow does not wait for the
         timeout again, and after that the query is tried again.
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'.
-    :param selected_topics: topic values (at least one).
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'.
+    :param selected_terms: term values (at least one).
     :return: tuple (related, approximate). related is a dict
-        {topic value: number of neighbors shared with the selection}. approximate
+        {term value: number of neighbors shared with the selection}. approximate
         is True if the numbers were counted in a sample (see above). The
         result is None if the query failed or timed out, or if the graph is
-        not available. The caller then suggests all topics.
+        not available. The caller then suggests all terms.
     """
-    if len(selected_topics) == 0:
+    if len(selected_terms) == 0:
         return None
 
-    cache_key = _make_cache_key(TOPIC_CACHE_PREFIX_RELATED,
-                                topic_name,
-                                selected_topics)
-    failed_key = _make_cache_key(TOPIC_CACHE_PREFIX_RELATED_FAILED,
-                                 topic_name,
-                                 selected_topics)
+    cache_key = _make_cache_key(TERMS_CACHE_PREFIX_RELATED,
+                                term_name,
+                                selected_terms)
+    failed_key = _make_cache_key(TERMS_CACHE_PREFIX_RELATED_FAILED,
+                                 term_name,
+                                 selected_terms)
 
     # ricgraph_cache_item_read() returns '' if the key is not in the cache.
     cached = ricgraph_cache_item_read(key=cache_key)
@@ -752,29 +750,29 @@ def _find_related_topics(topic_name: str,
 
     failed = ricgraph_cache_item_read(key=failed_key)
     if isinstance(failed, dict) and 'failed_at' in failed:
-        if time.time() - float(failed['failed_at']) < TOPIC_RELATED_FAILURE_RETRY_SECONDS:
+        if time.time() - float(failed['failed_at']) < TERMS_RELATED_FAILURE_RETRY_SECONDS:
             return None
 
     graph = get_ricgraph_explorer_global(name='graph')
     if graph is None:
-        print('_find_related_topics(): Error: graph has not been initialized or opened.')
+        print('_find_related_terms(): Error: graph has not been initialized or opened.')
         return None
 
-    match_text, params = _build_neighbor_match(topic_name, selected_topics)
+    match_text, params = _build_neighbor_match(term_name, selected_terms)
     cypher_query = match_text
     cypher_query += 'WITH DISTINCT neighbor LIMIT $max_neighbors_plus_one '
     cypher_query += 'WITH collect(neighbor) AS neighbors '
     cypher_query += 'UNWIND neighbors[0..$max_neighbors] AS neighbor '
-    cypher_query += 'MATCH (neighbor)-->(t:RicgraphNode {name: $topic_name, category: $topic_category}) '
+    cypher_query += 'MATCH (neighbor)-->(t:RicgraphNode {name: $term_name, category: $term_category}) '
     cypher_query += 'WHERE NOT t.value IN $selected '
     cypher_query += 'RETURN t.value AS value, count(DISTINCT neighbor) AS shared, size(neighbors) AS nr_scanned '
 
-    # Why the related topics query needs a timeout
+    # Why the related terms query needs a timeout
     # This query runs when the user types in the search field and the selection
     # has changed, while they wait for the dropdown. For a selection of broad
-    # topics, the query may take long. Without a time limit, each new selection
+    # terms, the query may take long. Without a time limit, each new selection
     # could start a long query. With the limit, the worst case is that the
-    # dropdown shows all topics. It's also why the except branch exists, since
+    # dropdown shows all terms. It's also why the except branch exists, since
     # a timeout raises an exception, and why the failure is remembered for a
     # short time, so the same slow selection doesn't wait 3 seconds again for
     # every keystroke.
@@ -782,20 +780,20 @@ def _find_related_topics(topic_name: str,
     approximate = False
     try:
         query = Query(cast(LiteralString, cypher_query),
-                      timeout=TOPIC_RELATED_TIMEOUT_SECONDS)
+                      timeout=TERMS_RELATED_TIMEOUT_SECONDS)
         records, _, _ = graph.execute_query(query_=query,
-                                            max_neighbors=TOPIC_RELATED_MAX_NEIGHBORS,
-                                            max_neighbors_plus_one=TOPIC_RELATED_MAX_NEIGHBORS + 1,
-                                            selected=list(selected_topics),
-                                            topic_name=topic_name,
-                                            topic_category=TOPIC_CATEGORY,
+                                            max_neighbors=TERMS_RELATED_MAX_NEIGHBORS,
+                                            max_neighbors_plus_one=TERMS_RELATED_MAX_NEIGHBORS + 1,
+                                            selected=list(selected_terms),
+                                            term_name=term_name,
+                                            term_category=TERM_CATEGORY,
                                             **params,
                                             database_=ricgraph_databasename())
         for record in records:
             related[record['value']] = int(record['shared'])
-            approximate = int(record['nr_scanned']) > TOPIC_RELATED_MAX_NEIGHBORS
+            approximate = int(record['nr_scanned']) > TERMS_RELATED_MAX_NEIGHBORS
     except Exception as e:
-        print('\n_find_related_topics(): Error or timeout: ' + str(e) + '\n')
+        print('\n_find_related_terms(): Error or timeout: ' + str(e) + '\n')
         ricgraph_cache_item_create(key=failed_key, value={'failed_at': time.time()})
         return None
 
@@ -810,37 +808,37 @@ def _find_related_topics(topic_name: str,
 # HTML for the selector
 # ########################################################################
 # should be moved to ricgraph_explorer_javascript.py.
-def get_topics_selector_javascript(max_topics: str,
-                                   min_chars: str,
-                                   count_cap: str) -> str:
+def get_terms_selector_javascript(max_terms: str,
+                                  min_chars: str,
+                                  count_cap: str) -> str:
     """This script was created by Claude AI, Dec. 16, 2026.
 
     JavaScript for the selector. Placeholders __X__ are replaced from Python.
     All text from the database is inserted with textContent / DOM methods,
-    never with innerHTML, so topic names cannot inject HTML.
+    never with innerHTML, so term names cannot inject HTML.
 
     The script makes the selector interactive after the page has loaded. It reads
-    the selected topics from the hidden topic inputs inside the chips, so the
+    the selected terms from the hidden term inputs inside the chips, so the
     server-rendered chips and the ones it adds later are treated the same way. When
     you type at least 2 characters, it waits 200 ms for a pause and then calls
-    /topicspage/suggest with the typed text and the already selected topics. It
+    /termspage/suggest with the typed text and the already selected terms. It
     turns the JSON answer into dropdown rows, with the typed part in bold and the
     approximate count on the right. It also ignores any answer that arrives out of
     order, so a slow reply for "cl" can't overwrite the newer reply for "clim". You
     can pick a suggestion with the mouse or the arrow keys and Enter, and Enter
     picks the top match instead of submitting the form while you are typing.
-    Picking a topic adds a yellow chip with a hidden input, clears the field and
+    Picking a term adds a yellow chip with a hidden input, clears the field and
     closes the dropdown. Clicking the x on a chip removes it. After every change,
-    the script updates the "n of 10 topics selected" counter and makes read-only the
-    field at the maximum. It then waits 300 ms and calls /topicspage/count, which sets
+    the script updates the "n of 10 terms selected" counter and makes read-only the
+    field at the maximum. It then waits 300 ms and calls /termspage/count, which sets
     the button label ("Show 42 items", "Show 1,000+ items",
-    or "No items") and the status message. All topic text is inserted
-    with textContent rather than as HTML, so topic names can't inject markup.
+    or "No items") and the status message. All term text is inserted
+    with textContent rather than as HTML, so term names can't inject markup.
     Backspace in an empty field removes the last chip. The dropdown closes when
     the field loses focus (for example with Tab). The dropdown is announced to
     screen readers with aria-activedescendant and aria-selected.
 
-    :param max_topics: Maximum number of topics a user can select.
+    :param max_terms: Maximum number of terms a user can select.
     :param min_chars: Number of characters the user must type
       before suggestions are requested.
     :param count_cap: The count shown on the search button is
@@ -852,36 +850,36 @@ def get_topics_selector_javascript(max_topics: str,
     javascript = '''
         <script>
         (function () {
-            var TOPIC_MAX_SELECTED = __MAX_TOPICS__;
+            var TERMS_MAX_SELECTED = __MAX_TERMS__;
             var MIN_CHARS = __MIN_CHARS__;
-            var TOPIC_COUNT_CAP = __COUNT_CAP__;
-            var SUGGEST_URL = '/topicspage/suggest';
-            var COUNT_URL = '/topicspage/count';
-            // The kind of topic (for example TOPIC or SDG) this page works with.
-            var TOPIC_NAME = document.getElementById('topicForm').getAttribute('data-topic-name');
+            var TERMS_COUNT_CAP = __COUNT_CAP__;
+            var SUGGEST_URL = '/termspage/suggest';
+            var COUNT_URL = '/termspage/count';
+            // The kind of term (for example TOPIC or SDG) this page works with.
+            var TERM_NAME = document.getElementById('termForm').getAttribute('data-term-name');
         
-            var chipsEl = document.getElementById('topicChips');
-            var inputEl = document.getElementById('topicSearchInput');
-            var boxEl = document.getElementById('topicSuggestions');
-            var counterEl = document.getElementById('topicCounter');
-            var statusEl = document.getElementById('topicStatus');
-            var submitEl = document.getElementById('topicSubmit');
-            var wrapperEl = document.getElementById('topicSearchWrapper');
+            var chipsEl = document.getElementById('termChips');
+            var inputEl = document.getElementById('termSearchInput');
+            var boxEl = document.getElementById('termSuggestions');
+            var counterEl = document.getElementById('termCounter');
+            var statusEl = document.getElementById('termStatus');
+            var submitEl = document.getElementById('termSubmit');
+            var wrapperEl = document.getElementById('termSearchWrapper');
         
             var suggestions = [];
             var activeIndex = -1;
             var suggestionsFor = '';   // the typed text the suggestions on screen belong to
-            var loadingTimer = null;   // shows the 'finding topics' line if the answer is slow
+            var loadingTimer = null;   // shows the 'finding terms' line if the answer is slow
             var lastEmptyFieldFetch = 0;   // time of the last request for an empty field
             var suggestTimer = null;
             var countTimer = null;
             var suggestSeq = 0;   // used to ignore answers that arrive out of order
             var countSeq = 0;
-            var changedEl = document.getElementById('topicChanged');
+            var changedEl = document.getElementById('termChanged');
             var loadedKey = null;   // the selection the results on the page belong to
 
             function selectionKey() {
-                return JSON.stringify(selectedTopics().slice().sort());
+                return JSON.stringify(selectedTerms().slice().sort());
             }
 
             // Show (or hide) the line above the button that says the results on the
@@ -889,7 +887,7 @@ def get_topics_selector_javascript(max_topics: str,
             // button, so it also shows the number of results. It must be called
             // every time the button text changes.
             function updateChangedMessage() {
-                var changed = (selectedTopics().length > 0 && loadedKey !== null
+                var changed = (selectedTerms().length > 0 && loadedKey !== null
                                && loadedKey !== '[]' && selectionKey() !== loadedKey
                                && !submitEl.disabled);
                 if (changed) {
@@ -900,15 +898,15 @@ def get_topics_selector_javascript(max_topics: str,
                 }
             }
         
-            function selectedTopics() {
-                var inputs = chipsEl.querySelectorAll('input[name="topic"]');
+            function selectedTerms() {
+                var inputs = chipsEl.querySelectorAll('input[name="term"]');
                 return Array.prototype.map.call(inputs, function (el) { return el.value; });
             }
         
-            function buildParams(topics) {
+            function buildParams(terms) {
                 var p = new URLSearchParams();
-                p.append('name', TOPIC_NAME);
-                topics.forEach(function (t) { p.append('topic', t); });
+                p.append('name', TERM_NAME);
+                terms.forEach(function (t) { p.append('term', t); });
                 return p;
             }
         
@@ -923,26 +921,26 @@ def get_topics_selector_javascript(max_topics: str,
             }
         
             // ---- chips ----------------------------------------------------------
-            function addTopic(value) {
-                var current = selectedTopics();
-                if (current.indexOf(value) !== -1 || current.length >= TOPIC_MAX_SELECTED) { return; }
+            function addTerm(value) {
+                var current = selectedTerms();
+                if (current.indexOf(value) !== -1 || current.length >= TERMS_MAX_SELECTED) { return; }
         
                 var chip = document.createElement('span');
-                chip.className = 'topic-chip w3-tag w3-round uu-yellow';
+                chip.className = 'term-chip w3-tag w3-round uu-yellow';
         
                 var label = document.createElement('span');
                 label.textContent = value;
         
                 var remove = document.createElement('span');
-                remove.className = 'topic-chip-remove';
+                remove.className = 'term-chip-remove';
                 remove.setAttribute('role', 'button');
                 remove.setAttribute('tabindex', '0');
-                remove.setAttribute('aria-label', 'Remove topic ' + value);
+                remove.setAttribute('aria-label', 'Remove term ' + value);
                 remove.textContent = '\\u00d7';
         
                 var hidden = document.createElement('input');
                 hidden.type = 'hidden';
-                hidden.name = 'topic';
+                hidden.name = 'term';
                 hidden.value = value;
         
                 chip.appendChild(label);
@@ -957,7 +955,7 @@ def get_topics_selector_javascript(max_topics: str,
             }
         
             function removeChip(removeEl) {
-                var chip = removeEl.closest('.topic-chip');
+                var chip = removeEl.closest('.term-chip');
                 if (chip) {
                     chip.parentNode.removeChild(chip);
                     updateState();
@@ -966,10 +964,10 @@ def get_topics_selector_javascript(max_topics: str,
             }
         
             chipsEl.addEventListener('click', function (e) {
-                if (e.target.classList.contains('topic-chip-remove')) { removeChip(e.target); }
+                if (e.target.classList.contains('term-chip-remove')) { removeChip(e.target); }
             });
             chipsEl.addEventListener('keydown', function (e) {
-                if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('topic-chip-remove')) {
+                if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('term-chip-remove')) {
                     e.preventDefault();
                     removeChip(e.target);
                 }
@@ -977,25 +975,25 @@ def get_topics_selector_javascript(max_topics: str,
         
             // ---- state: counter, input, button ----------------------------------
             function updateState(initialCount) {
-                var n = selectedTopics().length;
-                var full = n >= TOPIC_MAX_SELECTED;
+                var n = selectedTerms().length;
+                var full = n >= TERMS_MAX_SELECTED;
         
-                counterEl.textContent = n + ' of ' + TOPIC_MAX_SELECTED + ' topics selected';
+                counterEl.textContent = n + ' of ' + TERMS_MAX_SELECTED + ' terms selected';
                 // readOnly instead of disabled: the field keeps focus, so Backspace can still
                 // remove the last chip when the maximum has been reached.
                 inputEl.readOnly = full;
                 inputEl.classList.toggle('w3-light-grey', full);
                 if (full) {
-                    inputEl.placeholder = 'Maximum of ' + TOPIC_MAX_SELECTED + ' topics reached. Remove one to add another.';
+                    inputEl.placeholder = 'Maximum of ' + TERMS_MAX_SELECTED + ' terms reached. Remove one to add another.';
                 } else if (n === 0) {
-                    inputEl.placeholder = 'Start typing a topic...';
+                    inputEl.placeholder = 'Start typing a term...';
                 } else {
-                    inputEl.placeholder = 'Add another topic...';
+                    inputEl.placeholder = 'Add another term...';
                 }
         
                 submitEl.disabled = (n === 0);
                 if (n === 0) {
-                    submitEl.value = 'Select a topic to search';
+                    submitEl.value = 'Select a term to search';
                     statusEl.textContent = '';
                     countSeq++;   // invalidate any running count
                     clearTimeout(countTimer);
@@ -1023,10 +1021,10 @@ def get_topics_selector_javascript(max_topics: str,
                 submitEl.value = 'Show items';
                 updateChangedMessage();
                 countTimer = setTimeout(function () {
-                    var topics = selectedTopics();
-                    if (topics.length === 0) { return; }
+                    var terms = selectedTerms();
+                    if (terms.length === 0) { return; }
                     var seq = ++countSeq;
-                    fetch(COUNT_URL + '?' + buildParams(topics).toString())
+                    fetch(COUNT_URL + '?' + buildParams(terms).toString())
                         .then(parseJson)
                         .then(function (d) {
                             if (seq !== countSeq) { return; }
@@ -1053,14 +1051,14 @@ def get_topics_selector_javascript(max_topics: str,
                     return;
                 }
                 if (d.capped) {
-                    submitEl.value = 'Show ' + formatNumber(TOPIC_COUNT_CAP) + '+ items';
-                    statusEl.textContent = 'More than ' + formatNumber(TOPIC_COUNT_CAP) + ' items. Add another topic to narrow down.';
+                    submitEl.value = 'Show ' + formatNumber(TERMS_COUNT_CAP) + '+ items';
+                    statusEl.textContent = 'More than ' + formatNumber(TERMS_COUNT_CAP) + ' items. Add another term to narrow down.';
                     return;
                 }
                 if (d.count === 0) {
                     submitEl.value = 'No items';
                     submitEl.disabled = true;
-                    statusEl.textContent = 'No item has all these topics. Remove a topic to widen the search.';
+                    statusEl.textContent = 'No item has all these terms. Remove a term to widen the search.';
                     return;
                 }
                 submitEl.value = 'Show ' + formatNumber(d.count) + (d.count === 1 ? ' item' : ' items');
@@ -1084,7 +1082,7 @@ def get_topics_selector_javascript(max_topics: str,
         
             function hideSuggestions() {
                 // Also cancel a pending or running suggestion request. Without this, the
-                // dropdown can reappear after a topic was picked.
+                // dropdown can reappear after a term was picked.
                 clearTimeout(suggestTimer);
                 clearTimeout(loadingTimer);
                 suggestSeq++;
@@ -1098,7 +1096,7 @@ def get_topics_selector_javascript(max_topics: str,
             }
         
             function setActive(i, fromMouse) {
-                var rows = boxEl.querySelectorAll('.topic-option');
+                var rows = boxEl.querySelectorAll('.term-option');
                 if (rows.length === 0) { return; }
                 if (activeIndex >= 0 && rows[activeIndex]) {
                     rows[activeIndex].classList.remove('uu-yellow');
@@ -1128,10 +1126,10 @@ def get_topics_selector_javascript(max_topics: str,
                 // Only the options are in the listbox. The messages below it are not
                 // options and would be wrong inside a role=listbox element.
                 var listEl = document.createElement('div');
-                listEl.id = 'topicOptions';
+                listEl.id = 'termOptions';
                 listEl.setAttribute('role', 'listbox');
                 boxEl.appendChild(listEl);
-                inputEl.setAttribute('aria-controls', 'topicOptions');
+                inputEl.setAttribute('aria-controls', 'termOptions');
                 inputEl.removeAttribute('aria-activedescendant');
                 suggestions = data.items.map(function (x) { return x.value; });
                 suggestionsFor = q;
@@ -1142,18 +1140,18 @@ def get_topics_selector_javascript(max_topics: str,
                     none.className = 'w3-padding w3-text-grey';
                     none.setAttribute('role', 'status');
                     if (data.narrowed && q === '') {
-                        none.textContent = 'No other topics occur together with your selection.';
+                        none.textContent = 'No other terms occur together with your selection.';
                     } else if (data.narrowed) {
-                        none.textContent = 'No topic that occurs together with your selection matches "' + q
+                        none.textContent = 'No term that occurs together with your selection matches "' + q
                                            + '". Check the spelling or try a shorter term.';
                     } else {
-                        none.textContent = 'No topics match "' + q + '". Check the spelling or try a shorter term.';
+                        none.textContent = 'No terms match "' + q + '". Check the spelling or try a shorter term.';
                     }
                     boxEl.appendChild(none);
                 }
         
                 // The matches are in 3 groups, the most likely matches first (see
-                // _search_topics()). Each group gets a heading. The headings are not
+                // _search_terms()). Each group gets a heading. The headings are not
                 // options, so setActive() and the arrow keys skip them. With an empty
                 // field there are no groups (group is null), so no headings.
                 var groupTitles = [
@@ -1166,7 +1164,7 @@ def get_topics_selector_javascript(max_topics: str,
                 data.items.forEach(function (item, i) {
                     if (item.group !== null && item.group !== undefined && item.group !== lastGroup) {
                         var heading = document.createElement('div');
-                        heading.className = 'topic-group w3-small w3-text-grey';
+                        heading.className = 'term-group w3-small w3-text-grey';
                         heading.setAttribute('role', 'presentation');
                         heading.textContent = groupTitles[item.group];
                         listEl.appendChild(heading);
@@ -1174,26 +1172,26 @@ def get_topics_selector_javascript(max_topics: str,
                     }
 
                     var row = document.createElement('div');
-                    row.className = 'topic-option';
+                    row.className = 'term-option';
                     row.setAttribute('role', 'option');
-                    row.id = 'topicOption' + i;
+                    row.id = 'termOption' + i;
                     row.setAttribute('aria-selected', 'false');
         
                     // item.match: where the typed text starts, calculated by the server.
                     row.appendChild(highlighted(item.value, item.match, q.length));
         
                     var count = document.createElement('span');
-                    count.className = 'w3-small w3-text-grey topic-option-count';
-                    // If the list is narrowed to the topics that occur together with the
-                    // selected topics, the number is the number of items that
-                    // have this topic and all selected topics (see _find_related_topics()).
+                    count.className = 'w3-small w3-text-grey term-option-count';
+                    // If the list is narrowed to the terms that occur together with the
+                    // selected terms, the number is the number of items that
+                    // have this term and all selected terms (see _find_related_terms()).
                     // For a very broad selection it was counted in a sample: show a ~.
                     if (data.narrowed && data.approximate) {
                         count.title = 'Approximate: counted in a sample of the items of your selection';
                     } else if (data.narrowed) {
-                        count.title = 'Number of items with this topic and all selected topics';
+                        count.title = 'Number of items with this term and all selected terms';
                     } else {
-                        count.title = 'Number of items linked to this topic';
+                        count.title = 'Number of items linked to this term';
                     }
                     count.textContent = (data.narrowed && data.approximate ? '~' : '') + formatNumber(item.degree);
                     row.appendChild(count);
@@ -1201,7 +1199,7 @@ def get_topics_selector_javascript(max_topics: str,
                     // mousedown (not click) so the input keeps focus.
                     row.addEventListener('mousedown', function (e) {
                         e.preventDefault();
-                        addTopic(item.value);
+                        addTerm(item.value);
                     });
                     // mousemove instead of mouseenter: mouseenter also fires when the rows scroll
                     // under a mouse that does not move, which would steal the highlight
@@ -1215,15 +1213,15 @@ def get_topics_selector_javascript(max_topics: str,
         
                 if (data.total > data.items.length) {
                     var more = document.createElement('div');
-                    more.className = 'w3-small w3-text-grey w3-border-top topic-more';
+                    more.className = 'w3-small w3-text-grey w3-border-top term-more';
                     more.textContent = '+ ' + formatNumber(data.total - data.items.length) + ' more, keep typing to narrow down';
                     boxEl.appendChild(more);
                 }
 
                 if (data.narrowed && data.approximate) {
                     var note = document.createElement('div');
-                    note.className = 'w3-small w3-text-grey w3-border-top topic-more';
-                    note.textContent = 'Very broad selection: the numbers (~) are approximate and rare topics may be missing.';
+                    note.className = 'w3-small w3-text-grey w3-border-top term-more';
+                    note.textContent = 'Very broad selection: the numbers (~) are approximate and rare terms may be missing.';
                     boxEl.appendChild(note);
                 }
         
@@ -1237,7 +1235,7 @@ def get_topics_selector_javascript(max_topics: str,
                 var wait = document.createElement('div');
                 wait.className = 'w3-padding w3-text-grey';
                 wait.setAttribute('role', 'status');
-                wait.textContent = 'Finding topics that go with your selection...';
+                wait.textContent = 'Finding terms that go with your selection...';
                 boxEl.appendChild(wait);
                 boxEl.style.display = 'block';
                 inputEl.setAttribute('aria-expanded', 'true');
@@ -1245,13 +1243,13 @@ def get_topics_selector_javascript(max_topics: str,
 
             function fetchSuggestions(q) {
                 var seq = ++suggestSeq;
-                var params = buildParams(selectedTopics());
+                var params = buildParams(selectedTerms());
                 params.append('q', q);
-                // With topics selected, the first request for a selection can take a
-                // moment (the server asks the database which topics occur together
+                // With terms selected, the first request for a selection can take a
+                // moment (the server asks the database which terms occur together
                 // with them). If the answer is not there after 250 ms, say so.
                 clearTimeout(loadingTimer);
-                if (selectedTopics().length > 0) {
+                if (selectedTerms().length > 0) {
                     loadingTimer = setTimeout(function () {
                         if (seq === suggestSeq) { showLoading(); }
                     }, 250);
@@ -1266,9 +1264,9 @@ def get_topics_selector_javascript(max_topics: str,
                     .catch(function () { if (seq === suggestSeq) { hideSuggestions(); } });
             }
         
-            // Show the first topics alphabetically (or, when topics are selected, the
-            // first related topics alphabetically) when the user clicks in an empty field.
-            function showTopicsForEmptyField() {
+            // Show the first terms alphabetically (or, when terms are selected, the
+            // first related terms alphabetically) when the user clicks in an empty field.
+            function showTermsForEmptyField() {
                 if (inputEl.readOnly || inputEl.value.trim() !== '') { return; }
                 if (boxEl.style.display === 'block') { return; }
                 // Clicking in the field fires focus and click within a few
@@ -1278,10 +1276,10 @@ def get_topics_selector_javascript(max_topics: str,
                 fetchSuggestions('');
             }
 
-            inputEl.addEventListener('focus', showTopicsForEmptyField);
+            inputEl.addEventListener('focus', showTermsForEmptyField);
             // Also on click, because the field can already have the focus
-            // (the dropdown was closed with Escape or after picking a topic).
-            inputEl.addEventListener('click', showTopicsForEmptyField);
+            // (the dropdown was closed with Escape or after picking a term).
+            inputEl.addEventListener('click', showTermsForEmptyField);
 
             inputEl.addEventListener('input', function () {
                 // Ignore any answer that is still on its way for older text.
@@ -1289,7 +1287,7 @@ def get_topics_selector_javascript(max_topics: str,
                 clearTimeout(suggestTimer);
                 var q = inputEl.value.trim();
                 if (q.length === 0) {
-                    // The user deleted the text: show the first topics again.
+                    // The user deleted the text: show the first terms again.
                     suggestTimer = setTimeout(function () { fetchSuggestions(''); }, 200);
                     return;
                 }
@@ -1307,7 +1305,7 @@ def get_topics_selector_javascript(max_topics: str,
                     e.stopPropagation();
                     if (boxEl.style.display !== 'block') {
                         // Dropdown was closed (for example with Escape): open it again.
-                        showTopicsForEmptyField();
+                        showTermsForEmptyField();
                         return;
                     }
                     setActive(activeIndex + 1);
@@ -1317,7 +1315,7 @@ def get_topics_selector_javascript(max_topics: str,
                     // With nothing highlighted (-1), select the last row.
                     // Otherwise go up, setActive() stops at the first row.
                     if (activeIndex < 0) {
-                        setActive(boxEl.querySelectorAll('.topic-option').length - 1);
+                        setActive(boxEl.querySelectorAll('.term-option').length - 1);
                     } else {
                         setActive(activeIndex - 1);
                     }
@@ -1325,11 +1323,11 @@ def get_topics_selector_javascript(max_topics: str,
                     hideSuggestions();
                 } else if (e.key === 'Backspace' && inputEl.value === '') {
                     // Like in most chip inputs: Backspace in an empty field removes the last chip.
-                    var removeButtons = chipsEl.querySelectorAll('.topic-chip-remove');
+                    var removeButtons = chipsEl.querySelectorAll('.term-chip-remove');
                     if (removeButtons.length > 0) { removeChip(removeButtons[removeButtons.length - 1]); }
                 } else if (e.key === 'Enter') {
                     // Enter in a text field would submit the form. While the user is
-                    // typing a topic, it should pick a topic instead.
+                    // typing a term, it should pick a term instead.
                     var typed = inputEl.value.trim();
                     if (typed === '' && boxEl.style.display === 'block'
                             && activeIndex >= 0 && suggestions[activeIndex] !== undefined) {
@@ -1337,7 +1335,7 @@ def get_topics_selector_javascript(max_topics: str,
                         // keys: Enter picks it. Without a highlighted row, Enter still
                         // submits the form.
                         e.preventDefault();
-                        addTopic(suggestions[activeIndex]);
+                        addTerm(suggestions[activeIndex]);
                         return;
                     }
                     if (typed !== '') {
@@ -1352,9 +1350,9 @@ def get_topics_selector_javascript(max_topics: str,
                             clearTimeout(suggestTimer);
                             fetchSuggestions(typed);
                         } else if (activeIndex >= 0 && suggestions[activeIndex] !== undefined) {
-                            addTopic(suggestions[activeIndex]);
+                            addTerm(suggestions[activeIndex]);
                         } else if (suggestions.length > 0) {
-                            addTopic(suggestions[0]);
+                            addTerm(suggestions[0]);
                         }
                     }
                 }
@@ -1371,8 +1369,8 @@ def get_topics_selector_javascript(max_topics: str,
             });
         
             // The server may have put the result count for the selection in the URL
-            // in the form, see _get_topic_selector_html().
-            var formEl = document.getElementById('topicForm');
+            // in the form, see _get_term_selector_html().
+            var formEl = document.getElementById('termForm');
             var initialCount = null;
             if (formEl.hasAttribute('data-initial-count')) {
                 initialCount = {
@@ -1385,19 +1383,19 @@ def get_topics_selector_javascript(max_topics: str,
         })();
         </script>
         '''
-    html = (javascript.replace('__MAX_TOPICS__', max_topics)
+    html = (javascript.replace('__MAX_TERMS__', max_terms)
                       .replace('__MIN_CHARS__', min_chars)
                       .replace('__COUNT_CAP__', count_cap))
     return html
 
 
 # Should be moved to ricgraph_explorer_constants.py.
-def get_topics_selector_css() -> str:
-    """Return the <style> block for the topic selector.
+def get_terms_selector_css() -> str:
+    """Return the <style> block for the term selector.
 
     The chips and the dropdown rows are created in two places: on the server
-    (Python, for topics that are already selected) and in the browser
-    (JavaScript, for topics the user adds). Both only set CSS classes. The
+    (Python, for terms that are already selected) and in the browser
+    (JavaScript, for terms the user adds). Both only set CSS classes. The
     layout is defined here, so there is one place to change it.
 
     Note that this is not an f\"\"\" string, so braces do not need to be doubled.
@@ -1406,75 +1404,75 @@ def get_topics_selector_css() -> str:
     """
     css = '''
         <style>
-        .topic-chips { margin-bottom: 4px; }
-        .topic-chip { display:inline-block; margin:0 6px 6px 0; padding:4px 10px; font-size:14px; }
-        .topic-chip-remove { cursor:pointer; font-weight:bold; margin-left:8px; }
-        .topic-counter { margin-bottom:8px; }
-        .topic-search-wrapper { position:relative; width:''' + field_button_width + '''; max-width:100%;}
-        .topic-suggestions { max-height:360px; overflow-y:auto; }
-        .topic-option { display:flex; justify-content:space-between; gap:12px;
+        .term-chips { margin-bottom: 4px; }
+        .term-chip { display:inline-block; margin:0 6px 6px 0; padding:4px 10px; font-size:14px; }
+        .term-chip-remove { cursor:pointer; font-weight:bold; margin-left:8px; }
+        .term-counter { margin-bottom:8px; }
+        .term-search-wrapper { position:relative; width:''' + field_button_width + '''; max-width:100%;}
+        .term-suggestions { max-height:360px; overflow-y:auto; }
+        .term-option { display:flex; justify-content:space-between; gap:12px;
                         padding:6px 12px; cursor:pointer; }
-        .topic-option-count { white-space:nowrap; }
-        .topic-group { padding:4px 12px; background-color:#f1f1f1; }
-        .topic-more { padding:6px 12px; }
-        .topic-status { min-height:1.5em; margin-top:8px; }
+        .term-option-count { white-space:nowrap; }
+        .term-group { padding:4px 12px; background-color:#f1f1f1; }
+        .term-more { padding:6px 12px; }
+        .term-status { min-height:1.5em; margin-top:8px; }
         </style>
         '''
     return css
 
 
 # Should stay in this file.
-def _make_cache_key(prefix: str, topic_name: str, selected_topics: List[str]) -> str:
-    """Make the key to be used in the Ricgraph cache for a selection of topics.
+def _make_cache_key(prefix: str, term_name: str, selected_terms: List[str]) -> str:
+    """Make the key to be used in the Ricgraph cache for a selection of terms.
 
-    The selected topics cannot be used directly in a key: a Memcached key
+    The selected terms cannot be used directly in a key: a Memcached key
     can be at most 250 bytes and cannot contain spaces or control characters,
-    and 10 topics can easily be longer than that. So the kind of topic and the
-    sorted selected topics are hashed. The order in which the topics were
+    and 10 terms can easily be longer than that. So the kind of term and the
+    sorted selected terms are hashed. The order in which the terms were
     selected does not matter.
 
-    :param prefix: one of the TOPIC_CACHE_PREFIX_* constants.
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'.
-    :param selected_topics: topic values.
+    :param prefix: one of the TERMS_CACHE_PREFIX_* constants.
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'.
+    :param selected_terms: term values.
     :return: the key.
     """
-    raw = json.dumps([topic_name, sorted(selected_topics)], ensure_ascii=False)
-    # We hash the kind of topic and the sorted topic list with SHA-256.
+    raw = json.dumps([term_name, sorted(selected_terms)], ensure_ascii=False)
+    # We hash the kind of term and the sorted term list with SHA-256.
     # An SHA-256 hex digest is always 64 characters, whatever the input.
     return prefix + hashlib.sha256(raw.encode('utf-8')).hexdigest()
 
 
 # Should stay in this file.
-def _ensure_topics_loaded(topic_name: str) -> None:
-    """Load the topics of one kind and their degrees into memory, if that has not been done yet.
+def _ensure_terms_loaded(term_name: str) -> None:
+    """Load the terms of one kind and their degrees into memory, if that has not been done yet.
 
     The database is static, so this is done only once per process and per kind
-    of topic (with several Gunicorn workers: once per worker, which is intended,
-    see the comment at _topics). It fills the module
-    level variables _topics and _degree_by_value for this kind of topic, see
-    load_topics_degrees(). If no topics could be loaded they stay empty, and the
+    of term (with several Gunicorn workers: once per worker, which is intended,
+    see the comment at _terms). It fills the module
+    level variables _terms and _degree_by_value for this kind of term, see
+    load_terms_degrees(). If no terms could be loaded they stay empty, and the
     next call tries again.
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'.
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'.
     :return: None.
     """
-    global _topics, _degree_by_value
+    global _terms, _degree_by_value
 
-    if len(_topics.get(topic_name, [])) == 0:
-        _topics[topic_name], _degree_by_value[topic_name] = load_topics_degrees(topic_name)
+    if len(_terms.get(term_name, [])) == 0:
+        _terms[term_name], _degree_by_value[term_name] = load_terms_degrees(term_name)
     return
 
 
 # Should stay in this file.
-def _get_selected_topics_from_request() -> List[str]:
-    """Parse topic selections from request arguments.
+def _get_selected_terms_from_request() -> List[str]:
+    """Parse term selections from request arguments.
 
     The UI uses repeated GET parameters:
-        ?topic=Topic+1&topic=Topic+2...
+        ?term=Term+1&term=Term+2...
 
-    :return: list of selected topic strings (unique, max TOPIC_MAX_SELECTED)
+    :return: list of selected term strings (unique, max TERMS_MAX_SELECTED)
     """
-    selected = get_url_parameter_list('topic', use_escape=False)
+    selected = get_url_parameter_list('term', use_escape=False)
     cleaned = []
     for t in selected:
         if t is None:
@@ -1485,49 +1483,49 @@ def _get_selected_topics_from_request() -> List[str]:
         if t not in cleaned:
             cleaned.append(t)
 
-    return cleaned[:TOPIC_MAX_SELECTED]
+    return cleaned[:TERMS_MAX_SELECTED]
 
 
 # Should stay in this file.
-def _search_topics(topic_name: str,
-                   query_text: str,
-                   excluded: List[str],
-                   max_nr_items: int = TOPIC_MAX_SUGGESTIONS,
-                   allowed: Optional[Dict[str, int]] = None) -> Tuple[List[dict], int]:
-    """Find topics matching what the user typed, using the in-memory cache.
+def _search_terms(term_name: str,
+                  query_text: str,
+                  excluded: List[str],
+                  max_nr_items: int = TERMS_MAX_SUGGESTIONS,
+                  allowed: Optional[Dict[str, int]] = None) -> Tuple[List[dict], int]:
+    """Find terms matching what the user typed, using the in-memory cache.
 
     The matches are put in 3 groups, the most likely matches first:
-      0. topic starts with the typed text. This is usually what you mean when
+      0. term starts with the typed text. This is usually what you mean when
          you type the beginning of a word, for example 'ae'.
-      1. a word in the topic starts with the typed text, for example
+      1. a word in the term starts with the typed text, for example
          'Neonatal aeration' for 'ae'.
-      2. topic contains the typed text anywhere. This is often just noise,
+      2. term contains the typed text anywhere. This is often just noise,
          such as 'Mediaeval' or a part of a longer word.
     The group number is returned as 'group', the browser shows a heading for
     each group.
 
-    Only max_nr_items topics are returned, so it matters which ones. They are
+    Only max_nr_items terms are returned, so it matters which ones. They are
     chosen in two steps:
       a. Selection: sort on group, then on degree (most used first), and take
          the first max_nr_items. This makes sure that the most likely and the
-         most used topics are not pushed out by less useful ones. There are
-         ~3000 topics, so a short text can match hundreds of them.
-      b. Display: sort the selected topics on group, then alphabetically. This
+         most used terms are not pushed out by less useful ones. There are
+         ~3000 terms, so a short text can match hundreds of them.
+      b. Display: sort the selected terms on group, then alphabetically. This
          is easier to scan than an order on degree, which looks random.
-    The number shown on the right of each topic is the degree (or the number of
+    The number shown on the right of each term is the degree (or the number of
     shared neighbors, see 'allowed'), so the user can still see the popularity.
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'. Only topics of this kind are suggested.
-    :param query_text: the text the user typed. If empty, the topics with the
-        first topics alphabetically are returned (shown when the user clicks in
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'. Only terms of this kind are suggested.
+    :param query_text: the text the user typed. If empty, the terms with the
+        first terms alphabetically are returned (shown when the user clicks in
         the field).
-    :param excluded: topics that are already selected, not suggested again.
+    :param excluded: terms that are already selected, not suggested again.
     :param max_nr_items: maximum number of suggestions to return.
-    :param allowed: if not None, only topics in this dict are suggested. These
-        are the topics related to the selected topics, see
-        _find_related_topics(). Its values (number of neighbors shared with the
+    :param allowed: if not None, only terms in this dict are suggested. These
+        are the terms related to the selected terms, see
+        _find_related_terms(). Its values (number of neighbors shared with the
         selection) are then used instead of the degree, for ranking and for the
-        number in the dropdown. If None, all topics are suggested.
+        number in the dropdown. If None, all terms are suggested.
     :return: tuple (suggestions, total_nr_matches). suggestions is a list of
         dicts {'value', 'degree', 'match', 'group'}. 'match' is the position in
         'value' where the typed text starts, so the browser can show that
@@ -1536,23 +1534,23 @@ def _search_topics(topic_name: str,
     """
     q = query_text.strip().lower()
     # An empty text is allowed: the user clicked in the field and gets the first
-    # topics alphabetically ("browse mode"). Every topic then matches at
+    # terms alphabetically ("browse mode"). Every term then matches at
     # position 0, and the sort below is on the lowercase value only.
     # Text that is non-empty but too short gives no suggestions.
-    if 0 < len(q) < TOPIC_MIN_CHARS_FOR_SUGGESTIONS:
+    if 0 < len(q) < TERMS_MIN_CHARS_FOR_SUGGESTIONS:
         return [], 0
 
     excluded_set = set(excluded)
     word_start = re.compile(r'(?:^|[\s\-/(\[,;:])' + re.escape(q))
 
     ranked = []
-    for topic in _topics.get(topic_name, []):
-        if topic['value'] in excluded_set:
+    for term in _terms.get(term_name, []):
+        if term['value'] in excluded_set:
             continue
-        if allowed is not None and topic['value'] not in allowed:
+        if allowed is not None and term['value'] not in allowed:
             continue
-        degree = allowed[topic['value']] if allowed is not None else topic['degree']
-        lower = topic['value_lc']
+        degree = allowed[term['value']] if allowed is not None else term['degree']
+        lower = term['value_lc']
         if lower.startswith(q):
             rank = 0
             position = 0
@@ -1567,17 +1565,17 @@ def _search_topics(topic_name: str,
                 if position < 0:
                     continue
                 rank = 2
-        ranked.append((rank, -degree, lower, topic, position, degree))
+        ranked.append((rank, -degree, lower, term, position, degree))
 
     if q == '':
         # Browse mode (empty field): alphabetical, which looks familiar.
-        # There are no groups, every topic matches.
+        # There are no groups, every term matches.
         ranked.sort(key=lambda x: x[2])
         selected = ranked[:max_nr_items]
         group_of = lambda r: None
     else:
-        # a. Selection: which max_nr_items topics are shown. Best group first,
-        #    then the most used topic first, then alphabetical (ties).
+        # a. Selection: which max_nr_items terms are shown. Best group first,
+        #    then the most used term first, then alphabetical (ties).
         ranked.sort(key=lambda x: (x[0], x[1], x[2]))
         selected = ranked[:max_nr_items]
         # b. Display: in what order. Within a group alphabetical.
@@ -1592,131 +1590,131 @@ def _search_topics(topic_name: str,
 def _get_initial_count(nr_found: int, truncated: bool) -> Optional[Tuple[int, bool]]:
     """Derive the number for the search button from the result query of the page.
 
-    When the page is loaded with topics already selected, the result query has
+    When the page is loaded with terms already selected, the result query has
     just run (with a LIMIT of max_nr_items + 1, or no LIMIT if max_nr_items is 0,
-    see _find_neighbors_for_topics()).
+    see _find_neighbors_for_terms()).
     Often that tells us the count, so the browser does not need to ask
-    /topicspage/count (which would run a second query for the same selection).
+    /termspage/count (which would run a second query for the same selection).
 
     :param nr_found: number of neighbors returned by the result query.
     :param truncated: True if the result query found more than it returned.
-    :return: tuple (count, capped) as used by /topicspage/count, or None if
+    :return: tuple (count, capped) as used by /termspage/count, or None if
         the result query cannot tell (the browser then asks the server).
     """
     at_least = nr_found + (1 if truncated else 0)
-    if at_least > TOPIC_COUNT_CAP:
-        return TOPIC_COUNT_CAP, True
+    if at_least > TERMS_COUNT_CAP:
+        return TERMS_COUNT_CAP, True
     if not truncated:
         return nr_found, False
     return None
 
 
 # Should stay in this file.
-def _get_topic_selector_html(topic_name: str,
-                             selected_topics: List[str],
+def _get_term_selector_html(term_name: str,
+                             selected_terms: List[str],
                              extra_params: Dict[str, str],
                              initial_count: Optional[Tuple[int, bool]] = None) -> str:
-    """Create HTML for the type-ahead topic selector with chips.
+    """Create HTML for the type-ahead term selector with chips.
 
-    The selected topics are rendered as chips on the server (so a
+    The selected terms are rendered as chips on the server (so a
     bookmarked URL shows them), and the JavaScript adds/removes chips
-    afterward. Each chip holds a hidden <input name="topic">, so the normal
-    GET form submit produces ?topic=A&topic=B...
+    afterward. Each chip holds a hidden <input name="term">, so the normal
+    GET form submit produces ?term=A&term=B...
 
-    :param topic_name: the kind of topic, for example 'TOPIC' or 'SDG'. It is shown to the user.
-    :param selected_topics: currently selected topic values.
+    :param term_name: the kind of term, for example 'TOPIC' or 'SDG'. It is shown to the user.
+    :param selected_terms: currently selected term values.
     :param extra_params: other URL parameters to keep when the form is
         submitted (for example discoverer_mode).
     :param initial_count: tuple (count, capped) if the number of items of the
-        selected topics is already known, see _get_initial_count().
+        selected terms is already known, see _get_initial_count().
         It is passed to the JavaScript in data-attributes of the form.
     :return: HTML string.
     """
     html = get_html_for_cardstart()
-    html += get_topics_selector_css()
-    html += '<h2>Find items by ' + topic_name + '</h2>'
-    html += '<p>Search for topics of the kind <b>' + topic_name
+    html += get_terms_selector_css()
+    html += '<h2>Find items by ' + term_name + '</h2>'
+    html += '<p>Search for terms of the kind <b>' + term_name
     html += '</b> harvested into Ricgraph and select up to '
-    html += str(TOPIC_MAX_SELECTED) + ' of them. '
+    html += str(TERMS_MAX_SELECTED) + ' of them. '
     html += 'Ricgraph Explorer will show all items that match <em>all</em> '
-    html += 'selected topics.</p>'
+    html += 'selected terms.</p>'
 
-    html += '<p>Click in the field below to see topics, or type at least '
-    html += str(TOPIC_MIN_CHARS_FOR_SUGGESTIONS) + ' characters. '
+    html += '<p>Click in the field below to see terms, or type at least '
+    html += str(TERMS_MIN_CHARS_FOR_SUGGESTIONS) + ' characters. '
     html += 'The suggestions are in 3 groups, the most likely matches first: '
-    html += '(1) topics that start with what you typed, '
-    html += '(2) topics with a word that starts with it, and '
-    html += '(3) topics that contain it anywhere. '
-    html += 'Within a group the topics are sorted alphabetically. '
+    html += '(1) terms that start with what you typed, '
+    html += '(2) terms with a word that starts with it, and '
+    html += '(3) terms that contain it anywhere. '
+    html += 'Within a group the terms are sorted alphabetically. '
     html += 'When there are more matches than shown, '
-    html += 'the most used topics are shown. '
-    html += 'The number on the right is the number of items linked to a topic. '
-    html += 'After you have selected a topic, only topics that occur together '
+    html += 'the most used terms are shown. '
+    html += 'The number on the right is the number of items linked to a term. '
+    html += 'After you have selected a term, only terms that occur together '
     html += 'with your selection are suggested, '
-    html += 'and the number is how many items have that topic and all selected topics '
+    html += 'and the number is how many items have that term and all selected terms '
     html += '(marked with "~" if it was counted in a sample, which happens '
     html += 'for a very broad selection).</p>'
 
     html += '<p><b>Limits.</b> '
-    html += 'You can select up to ' + str(TOPIC_MAX_SELECTED) + ' topics. '
-    html += 'The dropdown shows at most ' + str(TOPIC_MAX_SUGGESTIONS)
-    html += ' topics at a time. '
-    html += 'The number on the button counts up to ' + format(TOPIC_COUNT_CAP, ',')
-    html += ' items ("' + format(TOPIC_COUNT_CAP, ',') + '+" means more). '
+    html += 'You can select up to ' + str(TERMS_MAX_SELECTED) + ' terms. '
+    html += 'The dropdown shows at most ' + str(TERMS_MAX_SUGGESTIONS)
+    html += ' terms at a time. '
+    html += 'The number on the button counts up to ' + format(TERMS_COUNT_CAP, ',')
+    html += ' items ("' + format(TERMS_COUNT_CAP, ',') + '+" means more). '
     html += 'For a very broad selection (more than '
-    html += format(TOPIC_RELATED_MAX_NEIGHBORS, ',') + ' items) the numbers '
+    html += format(TERMS_RELATED_MAX_NEIGHBORS, ',') + ' items) the numbers '
     html += 'in the dropdown are estimated from a sample and marked with "~".</p>'
 
     html += '<noscript><p class="w3-text-red">JavaScript is needed to search '
-    html += 'for and add topics. Topics that are already selected can '
+    html += 'for and add terms. Terms that are already selected can '
     html += 'still be searched.</p></noscript>'
 
-    form_attributes = ' data-topic-name="' + topic_name + '"'
+    form_attributes = ' data-term-name="' + term_name + '"'
     if initial_count is not None:
         form_attributes += (' data-initial-count="' + str(int(initial_count[0])) + '"'
                            + ' data-initial-capped="' + ('1' if initial_count[1] else '0') + '"')
-    html += ('<form method="get" action="/topicspage/" id="topicForm" autocomplete="off"'
+    html += ('<form method="get" action="/termspage/" id="termForm" autocomplete="off"'
              + form_attributes + '>')
 
     for key, val in extra_params.items():
         html += ('<input type="hidden" name="' + key + '" value="'
                  + val + '">')
 
-    # Chips with the selected topics (and the counter).
-    html += '<div id="topicChips" class="topic-chips">'
-    for t in selected_topics:
+    # Chips with the selected terms (and the counter).
+    html += '<div id="termChips" class="term-chips">'
+    for t in selected_terms:
         val_escaped = html_lib.escape(str(t), quote=True)
-        html += '<span class="topic-chip w3-tag w3-round uu-yellow">'
+        html += '<span class="term-chip w3-tag w3-round uu-yellow">'
         html += '<span>' + val_escaped + '</span>'
-        html += ('<span class="topic-chip-remove" role="button" tabindex="0" '
-                 'aria-label="Remove topic ' + val_escaped + '">&times;</span>')
-        html += '<input type="hidden" name="topic" value="' + val_escaped + '">'
+        html += ('<span class="term-chip-remove" role="button" tabindex="0" '
+                 'aria-label="Remove term ' + val_escaped + '">&times;</span>')
+        html += '<input type="hidden" name="term" value="' + val_escaped + '">'
         html += '</span>'
     html += '</div>'
-    html += '<div id="topicCounter" class="w3-small w3-text-grey topic-counter"></div>'
+    html += '<div id="termCounter" class="w3-small w3-text-grey term-counter"></div>'
 
     # Search field with suggestion dropdown.
-    html += '<div id="topicSearchWrapper" class="topic-search-wrapper">'
-    html += ('<input class="w3-input w3-border w3-padding" type="text" id="topicSearchInput" '
-             'placeholder="Start typing a topic..." role="combobox" aria-autocomplete="list" '
-             'aria-controls="topicSuggestions" aria-expanded="false">')
+    html += '<div id="termSearchWrapper" class="term-search-wrapper">'
+    html += ('<input class="w3-input w3-border w3-padding" type="text" id="termSearchInput" '
+             'placeholder="Start typing a term..." role="combobox" aria-autocomplete="list" '
+             'aria-controls="termSuggestions" aria-expanded="false">')
     # The JavaScript puts the options in a role="listbox" element inside this div.
-    html += ('<div id="topicSuggestions" class="w3-white w3-border w3-card topic-suggestions" '
+    html += ('<div id="termSuggestions" class="w3-white w3-border w3-card term-suggestions" '
              'style="display: none;"></div>')
     html += '</div>'
 
-    html += '<div id="topicStatus" class="w3-small w3-text-grey topic-status" aria-live="polite"></div>'
-    html += ('<div id="topicChanged" style="display: none;">'
+    html += '<div id="termStatus" class="w3-small w3-text-grey term-status" aria-live="polite"></div>'
+    html += ('<div id="termChanged" style="display: none;">'
              'Selection changed. Click Show items to update.</div>')
 
     html += '<br/>'
-    html += '<input id="topicSubmit" class="' + button_style + '"' + button_width
+    html += '<input id="termSubmit" class="' + button_style + '"' + button_width
     html += 'type=submit value="Show items"/>'
     html += '</form>'
 
-    html += get_topics_selector_javascript(max_topics=str(TOPIC_MAX_SELECTED),
-                                           min_chars=str(TOPIC_MIN_CHARS_FOR_SUGGESTIONS),
-                                           count_cap=str(TOPIC_COUNT_CAP))
+    html += get_terms_selector_javascript(max_terms=str(TERMS_MAX_SELECTED),
+                                          min_chars=str(TERMS_MIN_CHARS_FOR_SUGGESTIONS),
+                                          count_cap=str(TERMS_COUNT_CAP))
     html += get_html_for_cardend()
     return html
 
@@ -1726,11 +1724,11 @@ def _get_topic_selector_html(topic_name: str,
 # ########################################################################
 
 # Should stay in this file.
-@_topicspage_bp.route(rule='/topicspage/suggest', methods=['GET'])
-def topicspage_suggest() -> Response:
-    """Return topic suggestions for what the user typed, as JSON.
+@_termspage_bp.route(rule='/termspage/suggest', methods=['GET'])
+def termspage_suggest() -> Response:
+    """Return term suggestions for what the user typed, as JSON.
 
-    It is called from JavaScript by get_topics_selector_javascript().
+    It is called from JavaScript by get_terms_selector_javascript().
     We need it because Python functions run on the server and this dropdown
     runs in the user's browser, so after the page has loaded the browser
     can only reach Python over HTTP. The endpoint is just that HTTP adapter.
@@ -1738,75 +1736,75 @@ def topicspage_suggest() -> Response:
     answer back without leaving the page. This is what fetch() does
     in the JavaScript.
 
-    Request: /topicspage/suggest?name=TOPIC&q=clim&topic=<already selected>&topic=...
-    (name is the kind of topic. An unknown name gives HTTP status 400.)
+    Request: /termspage/suggest?name=TOPIC&q=clim&term=<already selected>&term=...
+    (name is the kind of term. An unknown name gives HTTP status 400.)
     Response: {"items": [{"value": "...", "degree": 123, "match": 0, "group": 0}, ...],
                "total": 87, "narrowed": false, "approximate": false}
     ("match" is where the typed text starts in "value", to show it in bold.
-    "group" is 0, 1 or 2, or null for an empty q, see _search_topics().
-    "narrowed" is true if only topics that occur together with the selected
-    topics are suggested, see _find_related_topics(). "approximate" is true if
+    "group" is 0, 1 or 2, or null for an empty q, see _search_terms().
+    "narrowed" is true if only terms that occur together with the selected
+    terms are suggested, see _find_related_terms(). "approximate" is true if
     the numbers of such a narrowed list were counted in a sample, because the
     selection is very broad.)
-    The answer may be cached by the browser for TOPIC_SUGGEST_BROWSER_CACHE_SECONDS.
+    The answer may be cached by the browser for TERMS_SUGGEST_BROWSER_CACHE_SECONDS.
 
-    Without selected topics this only uses the in-memory topic cache. With
-    selected topics, the first request for a selection runs one database query
+    Without selected terms this only uses the in-memory term cache. With
+    selected terms, the first request for a selection runs one database query
     (with a timeout), after that the answer comes from a cache. So it is safe
     to call on every keystroke (the browser does debounce anyway).
     """
     query_params = get_url_query_params()
-    topic_name = query_params['name']
-    if topic_name == '':
+    term_name = query_params['name']
+    if term_name == '':
         response = jsonify(error='Unknown value for the URL parameter name.')
         response.status_code = 400
         return response
-    _ensure_topics_loaded(topic_name)
+    _ensure_terms_loaded(term_name)
 
     query_text = request.args.get('q', default='')
-    excluded = _get_selected_topics_from_request()
-    # With no topics selected, allowed is None, and all topics are suggested.
-    # It is also None if the related topics query failed or timed out.
+    excluded = _get_selected_terms_from_request()
+    # With no terms selected, allowed is None, and all terms are suggested.
+    # It is also None if the related terms query failed or timed out.
     allowed = None
     approximate = False
     if len(excluded) > 0:
-        related = _find_related_topics(topic_name, excluded)
+        related = _find_related_terms(term_name, excluded)
         if related is not None:
             allowed, approximate = related
-    items, total = _search_topics(topic_name=topic_name, query_text=query_text, excluded=excluded,
+    items, total = _search_terms(term_name=term_name, query_text=query_text, excluded=excluded,
                                   allowed=allowed)
     response = jsonify(items=items, total=total, narrowed=allowed is not None,
                        approximate=approximate)
-    response.headers['Cache-Control'] = 'private, max-age=' + str(TOPIC_SUGGEST_BROWSER_CACHE_SECONDS)
+    response.headers['Cache-Control'] = 'private, max-age=' + str(TERMS_SUGGEST_BROWSER_CACHE_SECONDS)
     return response
 
 
 # Should stay in this file.
-@_topicspage_bp.route(rule='/topicspage/count', methods=['GET'])
-def topicspage_count() -> Response:
-    """Return the (capped) number of neighbors matching ALL selected topics.
-    Also see explanation in def topicspage_suggest()
+@_termspage_bp.route(rule='/termspage/count', methods=['GET'])
+def termspage_count() -> Response:
+    """Return the (capped) number of neighbors matching ALL selected terms.
+    Also see explanation in def termspage_suggest()
 
-    Request: /topicspage/count?name=TOPIC&topic=A&topic=B
+    Request: /termspage/count?name=TOPIC&term=A&term=B
     Response: {"count": 42, "capped": false}
-              {"count": 1000, "capped": true}     (more than TOPIC_COUNT_CAP)
+              {"count": 1000, "capped": true}     (more than TERMS_COUNT_CAP)
               {"count": null, "capped": false}    (failed or timed out)
 
     :return: JSON response as described above.
     """
     query_params = get_url_query_params()
-    topic_name = query_params['name']
-    if topic_name == '':
+    term_name = query_params['name']
+    if term_name == '':
         response = jsonify(error='Unknown value for the URL parameter name.')
         response.status_code = 400
         return response
-    _ensure_topics_loaded(topic_name)
+    _ensure_terms_loaded(term_name)
 
-    selected_topics = _get_selected_topics_from_request()
-    nr = _count_neighbors_for_topics(topic_name, selected_topics)
+    selected_terms = _get_selected_terms_from_request()
+    nr = _count_neighbors_for_terms(term_name, selected_terms)
     if nr is None:
         return jsonify(count=None, capped=False)
-    return jsonify(count=min(nr, TOPIC_COUNT_CAP), capped=nr > TOPIC_COUNT_CAP)
+    return jsonify(count=min(nr, TERMS_COUNT_CAP), capped=nr > TERMS_COUNT_CAP)
 
 
 # ########################################################################
@@ -1814,15 +1812,15 @@ def topicspage_count() -> Response:
 # ########################################################################
 
 # Should stay in this file.
-@_topicspage_bp.route(rule='/topicspage/', methods=['GET'])
-def topicspage() -> str:
-    """Ricgraph Explorer Topics page.
+@_termspage_bp.route(rule='/termspage/', methods=['GET'])
+def termspage() -> str:
+    """Ricgraph Explorer Terms page.
 
     Page behavior:
-      - Always show the type-ahead selector (with the selected topics as chips).
-      - If no topics are selected: stop there.
-      - If topics are selected:
-          1) find neighbors that match ALL topics (AND), at most max_nr_items
+      - Always show the type-ahead selector (with the selected terms as chips).
+      - If no terms are selected: stop there.
+      - If terms are selected:
+          1) find neighbors that match ALL terms (AND), at most max_nr_items
           2) show neighbors
           3) find and show person-root nodes connected to those neighbors
 
@@ -1853,22 +1851,22 @@ def topicspage() -> str:
     if 'max_nr_table_rows' in request.args:
         extra_params['max_nr_table_rows'] = str(max_nr_table_rows)
 
-    topic_name = query_params['name']
-    if topic_name == '':
-        html += get_page_title(title='Topics')
-        html += get_message(message='No topics found, a "name" URL parameter is needed.',
+    term_name = query_params['name']
+    if term_name == '':
+        html += get_page_title(title='Terms')
+        html += get_message(message='No terms found, a "name" URL parameter is needed.',
                             please_try_again=False)
         html += page_footer + html_body_end
         return html
 
-    html += get_page_title(title='Topics (' + topic_name + ')')
-    extra_params['name'] = topic_name
-    _ensure_topics_loaded(topic_name)
+    html += get_page_title(title='Terms (' + term_name + ')')
+    extra_params['name'] = term_name
+    _ensure_terms_loaded(term_name)
 
-    # The topics themselves are not sent to the browser. We only need to know
+    # The terms themselves are not sent to the browser. We only need to know
     # that there are some (this also warms up the cache).
-    if len(_topics.get(topic_name, [])) == 0:
-        html += get_message(message='No topics with name ' + topic_name + ' were found in Ricgraph.',
+    if len(_terms.get(term_name, [])) == 0:
+        html += get_message(message='No terms with name ' + term_name + ' were found in Ricgraph.',
                             please_try_again=False)
         html += page_footer + html_body_end
         return html
@@ -1878,38 +1876,38 @@ def topicspage() -> str:
     # does not have to ask for it with a second query.
     neighbor_nodes: List[Node] = []
     initial_count: Optional[Tuple[int, bool]] = None
-    selected_topics = _get_selected_topics_from_request()
+    selected_terms = _get_selected_terms_from_request()
 
-    if len(selected_topics) > 0:
+    if len(selected_terms) > 0:
         # We never get here on the first call to this page, only when something
         # has been selected (which will only happen on a second or later call to
         # this page).
-        neighbor_nodes, truncated = _find_neighbors_for_topics(topic_name=topic_name,
-                                                               selected_topics=selected_topics,
+        neighbor_nodes, truncated = _find_neighbors_for_terms(term_name=term_name,
+                                                               selected_terms=selected_terms,
                                                                max_nr_items=max_nr_items)
         initial_count = _get_initial_count(nr_found=len(neighbor_nodes),
                                            truncated=truncated)
 
-    html += _get_topic_selector_html(topic_name=topic_name,
-                                     selected_topics=selected_topics,
+    html += _get_term_selector_html(term_name=term_name,
+                                     selected_terms=selected_terms,
                                      extra_params=extra_params,
                                      initial_count=initial_count)
 
-    if len(selected_topics) == 0:
-        html += get_message(message='Select a topic to see items.',
+    if len(selected_terms) == 0:
+        html += get_message(message='Select a term to see items.',
                             please_try_again=False)
         html += page_footer + html_body_end
         return html
     if len(neighbor_nodes) == 0:
         html += get_message(message='Ricgraph Explorer could not find any items '
-                                    + 'that match all selected topics.')
+                                    + 'that match all selected terms.')
         html += page_footer + html_body_end
         return html
 
     html += get_regular_table(nodes_list=neighbor_nodes,
                               page_params=page_params,
                               query_params=query_params,
-                              table_header='Items matching all selected topics:',
+                              table_header='Items matching all selected terms:',
                               table_columns=table_columns)
 
     personroot_nodes = _find_personroots_for_neighbors(neighbor_nodes=neighbor_nodes,

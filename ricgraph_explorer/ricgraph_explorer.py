@@ -110,7 +110,7 @@ from ricgraph_explorer_table import (get_regular_table,
 from ricgraph_explorer_osl import (_oslpage_bp, _osprofileresultpage_bp,
                                    _osdashboardresultpage_bp)
 from ricgraph_explorer_collabs import _collabspage_bp, _collabsresultpage_bp
-from ricgraph_explorer_topics import _topicspage_bp
+from ricgraph_explorer_topics import _termspage_bp
 # In PyCharm, the import below generates an "Unused import statement", but it is
 # required. PyCharm doesn't seem to understand the line _ricgraph_explorer.add_api() below.
 from ricgraph_explorer_restapi import (_restapidocpage_bp,
@@ -148,7 +148,7 @@ _ricgraph_explorer.app.register_blueprint(blueprint=_osprofileresultpage_bp)
 _ricgraph_explorer.app.register_blueprint(blueprint=_osdashboardresultpage_bp)
 _ricgraph_explorer.app.register_blueprint(blueprint=_collabspage_bp)
 _ricgraph_explorer.app.register_blueprint(blueprint=_collabsresultpage_bp)
-_ricgraph_explorer.app.register_blueprint(blueprint=_topicspage_bp)
+_ricgraph_explorer.app.register_blueprint(blueprint=_termspage_bp)
 _ricgraph_explorer.app.register_blueprint(blueprint=_restapidocpage_bp)
 
 
@@ -175,7 +175,7 @@ def favicon():
 # 4. restapidocpage, this page shows the documentation of the REST API.
 #
 # 5. oslpage, this page allows to do open science landscaping.
-# 6. topicspage, this page allows to explore topics.
+# 6. termspage, this page allows to explore terms in different vocabularies.
 # ##############################################################################
 @_ricgraph_explorer.route(rule='/')
 def homepage() -> str:
@@ -243,13 +243,13 @@ def homepage() -> str:
     if 'TOPIC' in get_global_list(ricgraph_info=RICGRAPH_NODEINFO,
                                   item='name_active'):
         html += '<div ' + form_button_on_one_line_style + '>'
-        html += create_html_form(destination='topicspage.topicspage',
+        html += create_html_form(destination='termspage.termspage',
                                  button_text='explore topics (experimental)',
                                  hidden_fields={'name': 'TOPIC',
                                                 })
         if 'SDG' in get_global_list(ricgraph_info=RICGRAPH_NODEINFO,
                                     item='name_active'):
-            html += create_html_form(destination='topicspage.topicspage',
+            html += create_html_form(destination='termspage.termspage',
                                  button_text='explore SDGs (experimental)',
                                  hidden_fields={'name': 'SDG',
                                                 })
