@@ -240,10 +240,20 @@ def homepage() -> str:
                              button_text='explore the open science landscape')
     html += '</div>'
     html += '<p/>'
-    if 'topic' in get_global_list(ricgraph_info=RICGRAPH_NODEINFO,
-                                  item='category_active'):
+    if 'TOPIC' in get_global_list(ricgraph_info=RICGRAPH_NODEINFO,
+                                  item='name_active'):
+        html += '<div ' + form_button_on_one_line_style + '>'
         html += create_html_form(destination='topicspage.topicspage',
-                                 button_text='explore topics')
+                                 button_text='explore topics (experimental)',
+                                 hidden_fields={'name': 'TOPIC',
+                                                })
+        if 'SDG' in get_global_list(ricgraph_info=RICGRAPH_NODEINFO,
+                                    item='name_active'):
+            html += create_html_form(destination='topicspage.topicspage',
+                                 button_text='explore SDGs (experimental)',
+                                 hidden_fields={'name': 'SDG',
+                                                })
+        html += '</div>'
         html += '<p/>'
     html += '<div ' + form_button_on_one_line_style + '>'
     html += create_html_form(destination='searchpage',
@@ -325,11 +335,13 @@ def homepage() -> str:
     html += '.'
     html += '</li>'
     html += '<li>'
-    html += get_global_str(ricgraph_info=RICGRAPH_HARVESTINFO,
-                           item='nr_nodes')
+    html += format(int(get_global_str(ricgraph_info=RICGRAPH_HARVESTINFO,
+                                      item='nr_nodes')),
+                   ',')
     html += ' nodes and '
-    html += get_global_str(ricgraph_info=RICGRAPH_HARVESTINFO,
-                           item='nr_edges')
+    html += format(int(get_global_str(ricgraph_info=RICGRAPH_HARVESTINFO,
+                                      item='nr_edges')),
+                   ',')
     html += ' edges, '
     harvest_date = get_global_str(ricgraph_info=RICGRAPH_HARVESTINFO,
                                   item='harvest_date')
