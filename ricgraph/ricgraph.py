@@ -104,11 +104,11 @@ from pandas import DataFrame, concat, set_option
 from .ricgraph_constants import PERSON_CATEGORY_PERSON
 from .ricgraph_utils import (timestamp, timestamp_posix,
                              print_records_per_minute,
-                             print_progress)
-from .ricgraph_graphdb import (create_update_node, create_two_nodes_and_edge,
-                               get_ricgraph_nodeadd_mode,
-                               get_ricgraph_properties_standard,
-                               get_ricgraph_properties_additional)
+                             print_progress,
+                             get_ricgraph_properties_standard,
+                             get_ricgraph_properties_additional,
+                             get_ricgraph_nodeadd_mode)
+from .ricgraph_graphdb import create_update_node, create_two_nodes_and_edge
 
 
 __author__ = 'Rik D.T. Janssen'

@@ -6,7 +6,7 @@
 #
 # MIT License
 #
-# Copyright (c) 2023 - 2025 Rik D.T. Janssen
+# Copyright (c) 2023 - 2026 Rik D.T. Janssen
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -38,6 +38,7 @@
 # Updated Rik D.T. Janssen, February, March, September to December 2023.
 # Updated Rik D.T. Janssen, February to June, September to December  2024.
 # Updated Rik D.T. Janssen, January to June 2025.
+# Updated Rik D.T. Janssen, December 2026.
 #
 # ########################################################################
 
@@ -56,7 +57,7 @@ from .ricgraph_cypher import (cypher_create_node,
                               cypher_merge_nodes,
                               get_all_neighbor_nodes_id,
                               ricgraph_nr_edges_of_node)
-from .ricgraph_utils import (get_ricgraph_ini_file, get_configfile_key,
+from .ricgraph_utils import (get_ricgraph_properties_additional, get_ricgraph_nodeadd_mode,
                              convert_string_to_ascii, create_unique_string, datetimestamp,
                              create_ricgraph_key, create_ricgraph_value,
                              get_namepart_from_ricgraph_key, get_valuepart_from_ricgraph_key,
@@ -201,7 +202,7 @@ def create_update_node(name: str, category: str, value: str,
         node_properties['value'] = lvalue
 
         # Then do the properties in _RICGRAPH_PROPERTIES_ADDITIONAL.
-        for prop_name in _RICGRAPH_PROPERTIES_ADDITIONAL:
+        for prop_name in get_ricgraph_properties_additional():
             if prop_name in ['url_main', 'url_other', 'url_asset']:
                 # We do these below.
                 continue
@@ -244,7 +245,7 @@ def create_update_node(name: str, category: str, value: str,
         new_node = cypher_create_node(node_properties=node_properties)
         return new_node
 
-    if _RICGRAPH_NODEADD_MODE == 'strict' and node['name'] == 'FULL_NAME':
+    if get_ricgraph_nodeadd_mode() == 'strict' and node['name'] == 'FULL_NAME':
         # We only get here if we want to connect some other node A to this FULL_NAME node B.
         # This FULL_NAME node B already exists. Most probably it is connected to a person-root C
         # and that person-root C to some other nodes D and E.
@@ -266,7 +267,7 @@ def create_update_node(name: str, category: str, value: str,
         node_properties['category'] = lcategory
 
     # Then do the properties in _RICGRAPH_PROPERTIES_ADDITIONAL.
-    for prop_name in _RICGRAPH_PROPERTIES_ADDITIONAL:
+    for prop_name in get_ricgraph_properties_additional():
         if prop_name not in other_properties:
             continue
         if prop_name == 'history_event' or prop_name == 'source_event':
@@ -787,7 +788,7 @@ def connect_person_and_person_node(left_node: Node, right_node: Node) -> None:
         return
 
     # Only continue depending on _RICGRAPH_NODEADD_MODE.
-    if _RICGRAPH_NODEADD_MODE == 'strict':
+    if get_ricgraph_nodeadd_mode() == 'strict':
         # For more explanation, see file docs/ricgraph_install_configure.md,
         # section _RICGRAPH_NODEADD_MODE.
         return
@@ -885,7 +886,7 @@ def create_two_nodes_and_edge(name1: str, category1: str, value1: str,
     """
     node_properties1 = {}
     node_properties2 = {}
-    for prop_name in _RICGRAPH_PROPERTIES_ADDITIONAL:
+    for prop_name in get_ricgraph_properties_additional():
         for other_name, other_value in other_properties.items():
             if prop_name + '1' == other_name:
                 node_properties1.update({prop_name: other_value})
@@ -954,7 +955,7 @@ def print_node_values(node: Node) -> None:
     print('name:     ' + node['name'])
     print('category: ' + node['category'])
     print('value:    ' + node['value'])
-    for prop_name in _RICGRAPH_PROPERTIES_ADDITIONAL:
+    for prop_name in get_ricgraph_properties_additional():
         print(prop_name + ': ' + node[prop_name])
     print('source:')
     for source in node['_source']:
@@ -1020,75 +1021,3 @@ def get_all_personroot_nodes_id(node_element_id: str = '',
                                                  max_nr_neighbor_nodes=max_nr_neighbor_nodes,
                                                  skip_nr_nodes=skip_nr_nodes)
     return personroot_nodes
-
-
-def get_ricgraph_properties_hidden() -> tuple:
-    """Return the standard properties in Ricgraph.
-    These are defined in the Ricgraph ini file.
-
-    :return: hidden properties.
-    """
-    return _RICGRAPH_PROPERTIES_HIDDEN
-
-
-def get_ricgraph_properties_standard() -> tuple:
-    """Return the standard properties in Ricgraph.
-    These are defined in the Ricgraph ini file.
-
-    :return: standard properties.
-    """
-    return _RICGRAPH_PROPERTIES_STANDARD
-
-
-def get_ricgraph_properties_additional() -> tuple:
-    """Return the standard properties in Ricgraph.
-    These are defined in the Ricgraph ini file.
-
-    :return: additional properties.
-    """
-    return _RICGRAPH_PROPERTIES_ADDITIONAL
-
-
-def get_ricgraph_nodeadd_mode() -> str:
-    """Return the Ricgraph nodeadd mode.
-    These are defined in the Ricgraph ini file.
-    For more explanation, see file docs/ricgraph_install_configure.md,
-    section RICGRAPH_NODEADD_MODE.
-
-    :return: nodeadd mode.
-    """
-    return _RICGRAPH_NODEADD_MODE
-
-
-# ############################################
-# ################### main ###################
-# ############################################
-# This will be executed on module initialization
-_RICGRAPH_PROPERTIES_STANDARD = tuple(get_configfile_key(section='Ricgraph',
-                                                         key='ricgraph_properties_standard').split(','))
-_RICGRAPH_PROPERTIES_HIDDEN = tuple(get_configfile_key(section='Ricgraph',
-                                                       key='ricgraph_properties_hidden').split(','))
-_RICGRAPH_PROPERTIES_ADDITIONAL = tuple(get_configfile_key(section='Ricgraph',
-                                                           key='ricgraph_properties_additional').split(','))
-if len(_RICGRAPH_PROPERTIES_STANDARD) == 0 \
-   or len(_RICGRAPH_PROPERTIES_HIDDEN) == 0 \
-   or len(_RICGRAPH_PROPERTIES_ADDITIONAL) == 0 \
-   or _RICGRAPH_PROPERTIES_STANDARD[0] == '' \
-   or _RICGRAPH_PROPERTIES_HIDDEN[0] == '' \
-   or _RICGRAPH_PROPERTIES_ADDITIONAL[0] == '':
-    print('Ricgraph initialization: error, "ricgraph_properties_standard" and/or')
-    print('  "ricgraph_properties_hidden" and/or "ricgraph_properties_additional"')
-    print('  are not existing or empty in Ricgraph ini')
-    print('  file "' + get_ricgraph_ini_file() + '", exiting.')
-    exit(1)
-
-# For more explanation, see file docs/ricgraph_install_configure.md,
-# section RICGRAPH_NODEADD_MODE.
-_RICGRAPH_NODEADD_MODE = get_configfile_key(section='Ricgraph', key='ricgraph_nodeadd_mode')
-if _RICGRAPH_NODEADD_MODE != 'strict' and _RICGRAPH_NODEADD_MODE != 'lenient':
-    print('Ricgraph initialization: error, not existing or unknown value "' + _RICGRAPH_NODEADD_MODE + '"')
-    print('  for "ricgraph_nodeadd_mode" in Ricgraph ini')
-    print('  file "' + get_ricgraph_ini_file() + '", exiting.')
-    exit(1)
-
-print('Ricgraph is using "' + _RICGRAPH_NODEADD_MODE + '" for "ricgraph_nodeadd_mode".')

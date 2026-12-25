@@ -6,7 +6,7 @@
 #
 # MIT License
 #
-# Copyright (c) 2023 - 2025 Rik D.T. Janssen
+# Copyright (c) 2023 - 2026 Rik D.T. Janssen
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -38,6 +38,7 @@
 # Updated Rik D.T. Janssen, February, March, September to December 2023.
 # Updated Rik D.T. Janssen, February to June, September to December  2024.
 # Updated Rik D.T. Janssen, January to June, October 2025.
+# Updated Rik D.T. Janssen, December 2026.
 #
 # ########################################################################
 
@@ -49,6 +50,7 @@ from numpy import maximum
 from pandas import DataFrame
 from typing import Tuple, Any
 from ast import literal_eval
+from functools import cache
 from random import choice
 from string import ascii_lowercase
 from json import dumps, loads
@@ -923,6 +925,94 @@ def get_configfile_key_memcached_parameters() -> tuple[bool, str, int]:
     memcached_port = int(memcached_port_str)
 
     return memcached_to_be_used, memcached_host, memcached_port
+
+
+@cache
+def get_ricgraph_config() -> dict:
+    """Get the Ricgraph settings that are read from the Ricgraph ini file:
+    the standard, hidden and additional node properties, and the
+    node add mode.
+    The ini file is read and checked only once, the first time this
+    function is called (because of the @cache decorator). Every next call
+    returns the same dict, without reading the ini file again.
+    If a setting is missing or invalid, an error message is printed
+    and the program exits.
+    Do not change the contents of the dict returned, since all callers
+    share it.
+
+    :return: a dict with these keys:
+      'standard': tuple with the names of the standard properties
+        (ini key 'ricgraph_properties_standard');
+      'hidden': tuple with the names of the hidden properties
+        (ini key 'ricgraph_properties_hidden');
+      'additional': tuple with the names of the additional properties
+        (ini key 'ricgraph_properties_additional');
+      'nodeadd_mode': 'strict' or 'lenient'
+        (ini key 'ricgraph_nodeadd_mode'). For more explanation, see file
+        docs/ricgraph_install_configure.md, section RICGRAPH_NODEADD_MODE.
+    """
+    standard = tuple(get_configfile_key(section='Ricgraph',
+                                             key='ricgraph_properties_standard').split(','))
+    hidden = tuple(get_configfile_key(section='Ricgraph',
+                                           key='ricgraph_properties_hidden').split(','))
+    additional = tuple(get_configfile_key(section='Ricgraph',
+                                               key='ricgraph_properties_additional').split(','))
+    if '' in (standard[0], hidden[0], additional[0]):
+        print('Ricgraph initialization: error, "ricgraph_properties_standard" and/or')
+        print('  "ricgraph_properties_hidden" and/or "ricgraph_properties_additional"')
+        print('  are not existing or empty in Ricgraph ini')
+        print('  file "' + get_ricgraph_ini_file() + '", exiting.')
+        exit(1)
+
+    nodeadd_mode = get_configfile_key(section='Ricgraph', key='ricgraph_nodeadd_mode')
+    if nodeadd_mode not in ('strict', 'lenient'):
+        print('Ricgraph initialization: error, not existing or unknown value "'
+              + nodeadd_mode + '"')
+        print('  for "ricgraph_nodeadd_mode" in Ricgraph ini')
+        print('  file "' + get_ricgraph_ini_file() + '", exiting.')
+        exit(1)
+    print('Ricgraph is using "' + nodeadd_mode + '" for "ricgraph_nodeadd_mode".')
+
+    return {'standard': standard, 'hidden': hidden,
+            'additional': additional, 'nodeadd_mode': nodeadd_mode}
+
+
+def get_ricgraph_properties_hidden() -> tuple:
+    """Return the hidden properties in Ricgraph.
+    These are defined in the Ricgraph ini file.
+
+    :return: hidden properties.
+    """
+    return get_ricgraph_config()['hidden']
+
+
+def get_ricgraph_properties_standard() -> tuple:
+    """Return the standard properties in Ricgraph.
+    These are defined in the Ricgraph ini file.
+
+    :return: standard properties.
+    """
+    return get_ricgraph_config()['standard']
+
+
+def get_ricgraph_properties_additional() -> tuple:
+    """Return the additional properties in Ricgraph.
+    These are defined in the Ricgraph ini file.
+
+    :return: additional properties.
+    """
+    return get_ricgraph_config()['additional']
+
+
+def get_ricgraph_nodeadd_mode() -> str:
+    """Return the Ricgraph nodeadd mode.
+    This is defined in the Ricgraph ini file.
+    For more explanation, see file docs/ricgraph_install_configure.md,
+    section RICGRAPH_NODEADD_MODE.
+
+    :return: nodeadd mode, 'strict' or 'lenient'.
+    """
+    return get_ricgraph_config()['nodeadd_mode']
 
 
 def _json_item_get(json_item: dict, json_path: str,
