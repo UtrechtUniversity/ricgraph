@@ -132,26 +132,35 @@ def timestamp(seconds: bool = False, colons: bool = True) -> str:
     return time_stamp
 
 
-def datetimestamp(seconds: bool = False, separators: bool = True) -> str:
+def datetimestamp(century: bool = True,
+                  seconds: bool = False,
+                  separators: bool = True) -> str:
     """Get a timestamp consisting of a date and a time,
-    in the format YYYY-MM-DD HH:MM:SS or YYYY-MM-DD HH:MM.
+    in the format (YY)YY-MM-DD HH:MM:SS or (YY)YY-MM-DD HH:MM.
 
+    :param century: If True, also show century in the year.
     :param seconds: If True, also show seconds in the timestamp.
     :param separators: If True, separate the parts with dashes and
       with a space, otherwise only with one dash.
     :return: the timestamp.
     """
     now = datetime.now()
+    if century:
+        # year is YYYY.
+        year_format = '%Y'
+    else:
+        # year is YY.
+        year_format = '%y'
     if separators:
         if seconds:
-            datetime_stamp = now.strftime(format='%Y-%m-%d %H:%M:%S')
+            datetime_stamp = now.strftime(format=year_format + '-%m-%d %H:%M:%S')
         else:
-            datetime_stamp = now.strftime(format='%Y-%m-%d %H:%M')
+            datetime_stamp = now.strftime(format=year_format + '-%m-%d %H:%M')
     else:
         if seconds:
-            datetime_stamp = now.strftime(format='%Y%m%d-%H%M%S')
+            datetime_stamp = now.strftime(format=year_format + '%m%d-%H%M%S')
         else:
-            datetime_stamp = now.strftime(format='%Y%m%d-%H%M')
+            datetime_stamp = now.strftime(format=year_format + '%m%d-%H%M')
     return datetime_stamp
 
 
