@@ -76,7 +76,7 @@ def write_json_to_file(filename:str,
 
     try:
         # Try opening the file for writing and immediately close it
-        with open(filename, 'a'):
+        with open(filename, 'a', encoding='utf-8'):
             pass
     except:
         # Generates a "Local variable 'filename' might be referenced before assignment"
@@ -84,7 +84,7 @@ def write_json_to_file(filename:str,
         print('write_json_to_file(): Error, filename "' + filename + '" is not writable, exiting.')
         exit(1)
 
-    with open(filename, 'w') as fd:
+    with open(filename, 'w', encoding='utf-8') as fd:
         dump(obj=json_data, fp=fd, ensure_ascii=False, indent=2)
     print('Done.')
     return
@@ -107,7 +107,7 @@ def read_json_from_file(filename: str,
             print('\nread_json_from_file(): Warning, file "' + filename + '" does not exist, continuing...\n')
             return []
 
-    with open(filename) as fd:
+    with open(filename, 'r', encoding='utf-8') as fd:
         json_data = load(fp=fd)
     print('Done.')
     if json_data is None:
@@ -197,7 +197,7 @@ def write_text_to_file(filename: str, text: str) -> None:
 
     try:
         # Try opening the file for writing and immediately close it
-        with open(filename, 'a'):
+        with open(filename, 'a', encoding='utf-8'):
             pass
     except:
         # Generates a "Local variable 'filename' might be referenced before assignment"
@@ -243,7 +243,7 @@ def write_dataframe_to_csv(filename: str,
 
     try:
         # Try opening the file for writing and immediately close it
-        with open(filename, 'a'):
+        with open(filename, 'a', encoding='utf-8'):
             pass
     except:
         # Generates a "Local variable 'filename' might be referenced before assignment"
