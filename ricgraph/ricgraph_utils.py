@@ -106,33 +106,50 @@ def datestamp(hyphens: bool = False) -> str:
     return date_stamp
 
 
-def timestamp(seconds: bool = False) -> str:
+def timestamp(seconds: bool = False, colons: bool = True) -> str:
     """Get a timestamp only consisting of a time,
-    in the format HH:MM:SS or HH:MM.
+    in the format HH:MM:SS or HH:MM,
+    or the format HHMMSS or HHMM.
 
     :param seconds: If True, also show seconds in the timestamp.
+    :param colons: If True, separate the parts of the time
+      with a colon.
     :return: the timestamp.
     """
     now = datetime.now()
-    if seconds:
-        time_stamp = now.strftime(format='%H:%M:%S')
+    if colons:
+        if seconds:
+            time_stamp = now.strftime(format='%H:%M:%S')
+        else:
+            time_stamp = now.strftime(format='%H:%M')
     else:
-        time_stamp = now.strftime(format='%H:%M')
+        if seconds:
+            time_stamp = now.strftime(format='%H%M%S')
+        else:
+            time_stamp = now.strftime(format='%H%M')
     return time_stamp
 
 
-def datetimestamp(seconds: bool = False) -> str:
+def datetimestamp(seconds: bool = False, separators: bool = True) -> str:
     """Get a timestamp consisting of a date and a time,
     in the format YYYY-MM-DD HH:MM:SS or YYYY-MM-DD HH:MM.
 
     :param seconds: If True, also show seconds in the timestamp.
+    :param separators: If True, separate the parts with dashes and
+      with a space, otherwise only with one dash.
     :return: the timestamp.
     """
     now = datetime.now()
-    if seconds:
-        datetime_stamp = now.strftime(format='%Y-%m-%d %H:%M:%S')
+    if separators:
+        if seconds:
+            datetime_stamp = now.strftime(format='%Y-%m-%d %H:%M:%S')
+        else:
+            datetime_stamp = now.strftime(format='%Y-%m-%d %H:%M')
     else:
-        datetime_stamp = now.strftime(format='%Y-%m-%d %H:%M')
+        if seconds:
+            datetime_stamp = now.strftime(format='%Y%m%d-%H%M%S')
+        else:
+            datetime_stamp = now.strftime(format='%Y%m%d-%H%M')
     return datetime_stamp
 
 
